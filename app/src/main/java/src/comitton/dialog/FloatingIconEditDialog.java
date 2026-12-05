@@ -122,6 +122,7 @@ public class FloatingIconEditDialog extends ImmersiveDialog implements OnClickLi
 					R.drawable.reload,
 					R.drawable.shift_left,
 					R.drawable.shift_right,
+					R.drawable.download,
 			};
 
 	// 先頭からのプロファイル1へのオフセット
@@ -177,6 +178,7 @@ public class FloatingIconEditDialog extends ImmersiveDialog implements OnClickLi
 			DEF.FLOATING_RELOAD,
 			DEF.FLOATING_SHIFT_LEFT,
 			DEF.FLOATING_SHIFT_RIGHT,
+			DEF.FLOATING_DOWNLOADIMAGE,
 		};
 
 	private static final boolean[] DEFAULT_VALUES =
@@ -227,9 +229,10 @@ public class FloatingIconEditDialog extends ImmersiveDialog implements OnClickLi
 			false,		// 画像の再読込み
 			false,		// 1ページ次にずらす
 			false,		// 1ページ前にずらす
+			false,		// 画像を保存
 		};
 
-	private static final int[] COMMAND_RES =
+	public static final int[] COMMAND_RES =
 			{
 					R.string.ToolbarLeftmost,		// 一番左のページ
 					R.string.ToolbarLeft100,		// 左へ100ページ
@@ -277,6 +280,7 @@ public class FloatingIconEditDialog extends ImmersiveDialog implements OnClickLi
 					R.string.ToolbarReload,			// 画像の再読込み
 					R.string.pageNext,				// 1ページ次にずらす
 					R.string.pagePrev,				// 1ページ前にずらす
+					R.string.DownloadImage,			// 画像を保存
 			};
 
 	private class Mlist {

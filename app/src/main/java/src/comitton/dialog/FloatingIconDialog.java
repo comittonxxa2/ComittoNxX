@@ -58,6 +58,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 	private CheckBox mChkEnable;
 	private CheckBox mChkBarGrip;
 	private CheckBox mChkWrap;
+	private CheckBox mChkToolChip;
 
 	private Button mBtnRevert;
 	private Button mBtnApply;
@@ -75,6 +76,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 	private boolean mEnable;
 	private boolean mBarGrip;
 	private boolean mWrap;
+	private boolean mToolChip;
 	private int mSize;
 	private static int mHorizontal;
 	private static int mVertical;
@@ -143,7 +145,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 		addItem(inflater.inflate(R.layout.floatingiconconfig, null, false));
 	}
 
-	public void setConfig(int directionmode, int size, int horizontal, int vertical, int transparency, boolean enable, boolean bargrip, boolean wrap, int wrapdirection) {
+	public void setConfig(int directionmode, int size, int horizontal, int vertical, int transparency, boolean enable, boolean bargrip, boolean wrap, int wrapdirection, boolean toolchip) {
 
 		mDirectionModeTemp  = mDirectionMode  = directionmode;
 		mSize = size;
@@ -154,6 +156,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 		mBarGrip = bargrip;
 		mWrap = wrap;
 		mWrapDirectionTemp = mWrapDirection = wrapdirection;
+		mToolChip = toolchip;
 
 		int nItem = (directionmode == 0) ? WrapVDirection.length : WrapHDirection.length;
 		Resources res = mActivity.getResources();
@@ -189,6 +192,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 			mChkEnable = mChkEnable != null ? mChkEnable : (CheckBox) mViewArray.get(i).findViewById(R.id.chk_enablefloatingicon);
 			mChkBarGrip = mChkBarGrip != null ? mChkBarGrip : (CheckBox) mViewArray.get(i).findViewById(R.id.chk_enablebargrip);
 			mChkWrap = mChkWrap != null ? mChkWrap : (CheckBox) mViewArray.get(i).findViewById(R.id.chk_enablewrap);
+			mChkToolChip = mChkToolChip != null ? mChkToolChip : (CheckBox) mViewArray.get(i).findViewById(R.id.chk_toolchip);
 
 			mDummyText1 = mDummyText1 != null ? mDummyText1 : (TextView) mViewArray.get(i).findViewById(R.id.label_editfloatingicon);
 			mDummyText2 = mDummyText2 != null ? mDummyText2 : (TextView) mViewArray.get(i).findViewById(R.id.label_directionfloatingicon);
@@ -213,6 +217,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 		if (mChkEnable != null) mChkEnable.setChecked(mEnable);
 		if (mChkBarGrip != null) mChkBarGrip.setChecked(mBarGrip);
 		if (mChkWrap != null) mChkWrap.setChecked(mWrap);
+		if (mChkToolChip != null) mChkToolChip.setChecked(mToolChip);
 
 		if (mTxtSize != null) mSizeStr = mTxtSize.getText().toString();
 		if (mTxtSize != null) mTxtSize.setText(mSizeStr.replaceAll("%", getSizeStr(mSize)));
@@ -302,6 +307,10 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 		int val = DEF.getInt(sharedPreferences, DEF.KEY_FLOATINGICONWRAPDIRECTION, DEF.DEFAULT_FLOATINGICONWRAPDIRECTION);
 		return val;
 	}
+	public static boolean getToolChip(SharedPreferences sharedPreferences) {
+		boolean val = DEF.getBoolean(sharedPreferences, DEF.KEY_FLOATINGICONTOOLCHIP, false);
+		return val;
+	}
 
 	public void setFloatingIconListner(FloatingIconListenerInterface listener) {
 		mListener = listener;
@@ -310,7 +319,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 	public interface FloatingIconListenerInterface extends EventListener {
 
 	    // メニュー選択された
-	    public void onButtonSelect(int select, int size, int horizontal, int vertical, int transparency, int directionmode, boolean enable, boolean bargrip, boolean wrap, int wrapdirection);
+	    public void onButtonSelect(int select, int size, int horizontal, int vertical, int transparency, int directionmode, boolean enable, boolean bargrip, boolean wrap, int wrapdirection, boolean toolchip);
 	    public void onClose();
 	}
 
@@ -414,7 +423,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 
 		if (select == CLICK_REVERT) {
 			// 戻す場合は元の値を通知
-			mListener.onButtonSelect(select, mSize, mHorizontal, mVertical, mTransparency, mDirectionMode, mEnable, mBarGrip, mWrap, mWrapDirection);
+			mListener.onButtonSelect(select, mSize, mHorizontal, mVertical, mTransparency, mDirectionMode, mEnable, mBarGrip, mWrap, mWrapDirection, mToolChip);
 		}
 		else {
 			// OK/適用は設定された値を通知
@@ -425,7 +434,8 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 			boolean enable = mChkEnable.isChecked();
 			boolean bargrip = mChkBarGrip.isChecked();
 			boolean wrap = mChkWrap.isChecked();
-			mListener.onButtonSelect(select, size, horizontal, vertical, transparency, mDirectionModeTemp, enable, bargrip, wrap, mWrapDirectionTemp);
+			boolean toolchip = mChkToolChip.isChecked();
+			mListener.onButtonSelect(select, size, horizontal, vertical, transparency, mDirectionModeTemp, enable, bargrip, wrap, mWrapDirectionTemp, toolchip);
 		}
 
 		if (select != CLICK_APPLY) {

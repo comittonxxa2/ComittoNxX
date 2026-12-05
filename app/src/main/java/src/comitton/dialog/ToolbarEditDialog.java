@@ -117,6 +117,9 @@ public class ToolbarEditDialog extends ImmersiveDialog implements OnClickListene
 					R.drawable.play_pause,
 					R.drawable.exit,
 					R.drawable.reload,
+					R.drawable.shift_left,
+					R.drawable.shift_right,
+					R.drawable.download,
 			};
 
 	// 先頭からのプロファイル1へのオフセット
@@ -172,6 +175,9 @@ public class ToolbarEditDialog extends ImmersiveDialog implements OnClickListene
 			DEF.TOOLBAR_PLAYPAUSE,
 			DEF.TOOLBAR_NAVIBACK,
 			DEF.TOOLBAR_RELOAD,
+			DEF.TOOLBAR_SHIFT_LEFT,
+			DEF.TOOLBAR_SHIFT_RIGHT,
+			DEF.TOOLBAR_DOWNLOADIMAGE,
 		};
 
 	public static final boolean[] DEFAULT_VALUES =
@@ -222,6 +228,9 @@ public class ToolbarEditDialog extends ImmersiveDialog implements OnClickListene
 			false,		// アニメ再生の停止/再開
 			false,		// ビューアの終了
 			false,		// 画像の再読込み
+			false,		// 1ページ次にずらす
+			false,		// 1ページ前にずらす
+			false,		// 画像を保存
 		};
 
 	private static final int[] COMMAND_RES =
@@ -272,6 +281,9 @@ public class ToolbarEditDialog extends ImmersiveDialog implements OnClickListene
 					R.string.AnimationPause,		// アニメ再生の停止/再開
 					R.string.ToolbarExitViewer,		// ビューアの終了
 					R.string.ToolbarReload,			// 画像の再読込み
+					R.string.pageNext,				// 1ページ次にずらす
+					R.string.pagePrev,				// 1ページ前にずらす
+					R.string.DownloadImage,			// 画像を保存
 			};
 
 	private class Mlist {

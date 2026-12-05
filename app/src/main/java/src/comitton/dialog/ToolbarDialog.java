@@ -685,6 +685,15 @@ public class ToolbarDialog extends ImmersiveDialog implements
 			case DEF.TOOLBAR_EVENT_RELOAD:
 				mListener.onSelectPageSelectDialog(DEF.TOOLBAR_RELOAD);
 				break;
+			case DEF.TOOLBAR_EVENT_SHIFT_LEFT:
+				mListener.onSelectPageSelectDialog(DEF.TOOLBAR_SHIFT_LEFT);
+				break;
+			case DEF.TOOLBAR_EVENT_SHIFT_RIGHT:
+				mListener.onSelectPageSelectDialog(DEF.TOOLBAR_SHIFT_RIGHT);
+				break;
+			case DEF.TOOLBAR_EVENT_DOWNLOADIMAGE:
+				mListener.onSelectPageSelectDialog(DEF.TOOLBAR_DOWNLOADIMAGE);
+				break;
 		}
 		if (index > DEF.TOOLBAR_EVENT_PAGE_RESET) {
 			return;
