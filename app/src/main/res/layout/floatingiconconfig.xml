@@ -177,6 +177,14 @@
 				android:layout_gravity="center"
 				android:textSize="17sp" />
 
+			<CheckBox
+				android:id="@+id/chk_toolchip"
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:gravity="left|center"
+				android:textSize="17sp"
+				android:text= "@string/toolchip" />
+
 		</LinearLayout>
 	</ScrollView>
 
