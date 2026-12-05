@@ -85,6 +85,9 @@ public class SetFileListActivity extends PreferenceActivity implements OnSharedP
 	private CheckBoxPreference mSearchSettingIcon;
 	private CheckBoxPreference mArchivePasswordIcon;
 
+	private CheckBoxPreference mKeepFilelistCursor;
+	private CheckBoxPreference mUpdateReadingRate;
+
 	private boolean mNotice = false;
 	private boolean mImmEnable = false;
 	private final int mSdkVersion = android.os.Build.VERSION.SDK_INT;
@@ -238,6 +241,8 @@ public class SetFileListActivity extends PreferenceActivity implements OnSharedP
 		mMemLimitEnable = (CheckBoxPreference) findPreference(DEF.KEY_MEMLIMITENABLE);
 		mSearchSettingIcon = (CheckBoxPreference) findPreference(DEF.KEY_SEARCHSETTINGICON);
 		mArchivePasswordIcon = (CheckBoxPreference) findPreference(DEF.KEY_ARCHIVEPASSWORDICON);
+		mKeepFilelistCursor = (CheckBoxPreference) findPreference(DEF.KEY_KEEPFILELISTCURSOR);
+		mUpdateReadingRate = (CheckBoxPreference) findPreference(DEF.KEY_UPDATEREADINGRATE);
 
 		if (!getThumbnailGrid(sharedPreferences)) {
 			mListThumbRatioSeek.setEnabled(false);
@@ -255,6 +260,10 @@ public class SetFileListActivity extends PreferenceActivity implements OnSharedP
 
 		if (!getMemLimitEnable(sharedPreferences)) {
 			mMemLimit.setEnabled(false);
+		}
+
+		if (!getKeepFilelistCursor(sharedPreferences)) {
+			mUpdateReadingRate.setEnabled(false);
 		}
 
 		mThumbnailGrid.setOnPreferenceChangeListener(new android.preference.Preference.OnPreferenceChangeListener() {
@@ -338,6 +347,17 @@ public class SetFileListActivity extends PreferenceActivity implements OnSharedP
 			}
 		});
 
+		mKeepFilelistCursor.setOnPreferenceChangeListener(new android.preference.Preference.OnPreferenceChangeListener() {
+			@Override
+			public boolean onPreferenceChange(android.preference.Preference preference, Object newValue) {
+				// newValue には新しいチェック状態(Boolean)が入ってくる
+				boolean isChecked = (Boolean) newValue;
+				mUpdateReadingRate.setEnabled(isChecked);
+				// trueを返すと設定値が保存される
+				return true;
+			}
+		});
+
 		ButtonPreferenceCategory fileselectioscreenCategory = (ButtonPreferenceCategory) findPreference("fileselectioscreen_category");
 		if (fileselectioscreenCategory != null) {
 			fileselectioscreenCategory.setOnButtonClickListener(() -> {
@@ -384,6 +404,7 @@ public class SetFileListActivity extends PreferenceActivity implements OnSharedP
 				ed.putString(DEF.KEY_THUMBMARGIN, "0");
 				ed.putBoolean(DEF.KEY_KEEPSORTSHUFFLE, false);
 				ed.putBoolean(DEF.KEY_KEEPFILELISTCURSOR, false);
+				ed.putBoolean(DEF.KEY_UPDATEREADINGRATE, false);
 				ed.putBoolean(DEF.KEY_DISABLELISTICON, false);
 				ed.putString(DEF.KEY_READTEXTSETTING, "0");
 				ed.putString(DEF.KEY_READSTYLESETTING, "0");
@@ -992,6 +1013,12 @@ public class SetFileListActivity extends PreferenceActivity implements OnSharedP
 	public static boolean getKeepFilelistCursor(SharedPreferences sharedPreferences){
 		boolean flag;
 		flag =  DEF.getBoolean(sharedPreferences, DEF.KEY_KEEPFILELISTCURSOR, false);
+		return flag;
+	}
+
+	public static boolean getUpdateReadingRate(SharedPreferences sharedPreferences){
+		boolean flag;
+		flag =  DEF.getBoolean(sharedPreferences, DEF.KEY_UPDATEREADINGRATE, false);
 		return flag;
 	}
 
