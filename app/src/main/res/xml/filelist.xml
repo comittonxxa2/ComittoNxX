@@ -279,6 +279,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:defaultValue="false"
+            android:key="UpdateReadingRate"
+            android:summary="Check this box to update the reading rate when returning to the list view (the list will be reloaded and the display will be updated)."
+            android:title="The reading rate is updated when returning to the list view." />
+        <CheckBoxPreference
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:defaultValue="false"
             android:key="DisableListIcon"
             android:summary="Check this box if you do not want to display the reading rate donut chart."
             android:title="Do not display reading rate donut chart" />

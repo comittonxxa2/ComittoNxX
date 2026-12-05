@@ -395,6 +395,29 @@
             android:negativeButtonText="@null"
             android:summary="dummy"
             android:title="The percentage of the screen—measured from the left and right edges—within which touch input is disabled(*)" />
+        <Preference
+            android:key="pref_dir_selector"
+            android:title="Selecting a folder to save images to"
+            android:summary="The initial folder has not been selected." />
+        <EditTextPreference
+            android:key="ImageDownloadFilename"
+            android:defaultValue="downloaded_image"
+            android:title="The file name used when saving an image (if the file name is duplicated, it will be renamed)."
+            android:summary="downloaded_image"
+            android:dialogTitle="Enter the file name for saving the image (the file extension will be added automatically)." />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="ImageDownloadDateTime"
+            android:summary="Check this box to add the date and time to the filename."
+            android:title="Add the date and time to the file name when saving images." />
+        <ListPreference
+            android:defaultValue="0"
+            android:dialogTitle="File format when saving images"
+            android:entries="@array/imagedownloadformat_name_list"
+            android:entryValues="@array/imagedownloadformat_value_list"
+            android:key="ImageDownloadFormat"
+            android:summary="dummy"
+            android:title="File format when saving images" />
     </src.comitton.config.ButtonPreferenceCategory>
     <PreferenceCategory android:title="Help" >
         <PreferenceScreen
