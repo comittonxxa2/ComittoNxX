@@ -393,6 +393,29 @@
             android:negativeButtonText="@null"
             android:summary="dummy"
             android:title="タッチの範囲を画面の左右の端から無効にする割合＊" />
+        <Preference
+            android:key="pref_dir_selector"
+            android:title="画像の保存先のフォルダの選択"
+            android:summary="初期フォルダが選択されていません" />
+        <EditTextPreference
+            android:key="ImageDownloadFilename"
+            android:defaultValue="downloaded_image"
+            android:title="画像を保存する時のファイル名(ファイル名が重複するときはリネームされる)"
+            android:summary="downloaded_image"
+            android:dialogTitle="画像を保存する時のファイル名を入力(拡張子は自動で付与)" />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="ImageDownloadDateTime"
+            android:summary="ファイル名に日付時刻を追加する場合はチェックを入れる"
+            android:title="画像を保存する時のファイル名に日付時刻を追加する" />
+        <ListPreference
+            android:defaultValue="0"
+            android:dialogTitle="画像の保存時のファイル形式"
+            android:entries="@array/imagedownloadformat_name_list"
+            android:entryValues="@array/imagedownloadformat_value_list"
+            android:key="ImageDownloadFormat"
+            android:summary="dummy"
+            android:title="画像の保存時のファイル形式" />
     </src.comitton.config.ButtonPreferenceCategory>
     <PreferenceCategory android:title="ヘルプ" >
         <PreferenceScreen

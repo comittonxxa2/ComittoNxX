@@ -281,6 +281,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:defaultValue="false"
+            android:key="UpdateReadingRate"
+            android:summary="リスト表示に戻る際に読書率を更新する場合にチェックを入れる(リストの再読み込みと表示更新が行われる)"
+            android:title="リスト表示に戻る際に読書率を更新する" />
+        <CheckBoxPreference
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:defaultValue="false"
             android:key="DisableListIcon"
             android:summary="読書率のドーナツチャートを表示しない場合にチェックを入れる"
             android:title="読書率のドーナツチャートを表示しない" />
