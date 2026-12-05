@@ -372,6 +372,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 	private boolean mEpubWebView;
 	private boolean mKeepSortShuffle;
 	private boolean mKeepFilelistCursor;
+	private boolean mUpdateReadingRate;
 
 	private int mImageDispMode;
 	private int mTextDispMode;
@@ -2716,6 +2717,13 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 									mCustomUrlSchemeOn = false;
 									moveFileSelect(mURI, path, true);
 								}
+								if (mUpdateReadingRate) {
+									// ファイル一覧の座標を取得
+									mListScreenView.mFileListArea.getTopRowPos();
+									// ファイル一覧を更新
+									moveFileSelect(mURI, path, file, true);
+									// この後のファイルリスト読み込み後のリスト設定でファイル一覧の座標を復元
+								}
 							}
 						}
 					}
@@ -2998,9 +3006,10 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 
 	// 指定ファイルが「先頭ページで開く」指定されていれば true を返し、指定を解除する。
 	// 画像ビューア以外が開かれた場合に指定が残って後の別の操作に効かないよう、10秒で失効させる。
-	public static boolean consumeOpenFromTop(String fileName) {
-		boolean match = sOpenFromTopFile != null && sOpenFromTopFile.equals(fileName)
-				&& System.currentTimeMillis() - sOpenFromTopTime < 10000;
+	public static boolean consumeOpenFromTop(String fileName, boolean type) {
+		// ディレクトリのみの場合は比較しない
+		boolean match = (!type) ? sOpenFromTopFile != null && sOpenFromTopFile.equals(fileName)
+				&& System.currentTimeMillis() - sOpenFromTopTime < 10000 : sOpenFromTopFile != null && System.currentTimeMillis() - sOpenFromTopTime < 10000;
 		sOpenFromTopFile = null;
 		return match;
 	}
@@ -3189,6 +3198,32 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 							releaseManager();
 						}
 					}
+					// ディレクトリも対象にする
+					if (nextfile.getType() == FileData.FILETYPE_DIR) {
+						int maxpage = mSharedPreferences.getInt(DEF.createUrl(DEF.relativePath(mActivity, mURI, mPath, nextfile.getName()), user, pass) + "#maxpage", DEF.PAGENUMBER_NONE);
+						if	(maxpage > 0) {
+							//	未読で無かった場合
+							ed = mSharedPreferences.edit();
+							ed.putInt(DEF.createUrl(DEF.relativePath(mActivity, mURI, mPath, nextfile.getName()), user, pass) + "#maxpage", maxpage);
+							ed.putInt(DEF.createUrl(DEF.relativePath(mActivity, mURI, mPath, nextfile.getName()), user, pass), maxpage);
+							ed.apply();
+						}
+						else {
+							int openmode = 0;
+							// ファイルリストの読み込み
+							openmode = ImageManager.OPENMODE_VIEW;
+							mImageMgr = new ImageManager(this.mActivity, DEF.relativePath(mActivity, mURI, mPath), nextfile.getName(), user, pass, 0, mHandler, mHidden, openmode, 1);
+							mImageMgr.LoadImageList(0, 0, 0, 0, 0);
+							if (mImageMgr.length() > 0) {
+								ed = mSharedPreferences.edit();
+								//	最大ページ数を設定する
+								ed.putInt(DEF.createUrl(DEF.relativePath(mActivity, mURI, mPath, nextfile.getName()), user, pass) + "#maxpage", mImageMgr.length());
+								ed.putInt(DEF.createUrl(DEF.relativePath(mActivity, mURI, mPath, nextfile.getName()), user, pass), mImageMgr.length() + mImageMgr.length() * 100000);
+								ed.apply();
+							}
+							releaseManager();
+						}
+					}
 					updateListView();
 					break;
 
@@ -3302,6 +3337,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		mShowRenMenu = SetFileListActivity.getFileRenMenu(mSharedPreferences);
 		mKeepSortShuffle = SetFileListActivity.getKeepSortShuffle(mSharedPreferences);
 		mKeepFilelistCursor = SetFileListActivity.getKeepFilelistCursor(mSharedPreferences);
+		mUpdateReadingRate = SetFileListActivity.getUpdateReadingRate(mSharedPreferences);
 
 		mHidden = SetCommonActivity.getHiddenFile(mSharedPreferences);
 
@@ -5017,7 +5053,15 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 
 		// リストの内容設定
 		if (mFileList.getFileList() != null) {
-			mListScreenView.setFileList(mFileList.getFileList(), false);
+			if (mKeepFilelistCursor) {
+				// ファイル一覧の座標を復元
+				mListScreenView.mFileListArea.resumeTopRowPos();
+				// 再表示させる
+				mListScreenView.setFileList(mFileList.getFileList(), true);
+			}
+			else {
+				mListScreenView.setFileList(mFileList.getFileList(), false);
+			}
 		}
 
 		// カーソル位置設定
@@ -5034,7 +5078,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 				}
 			}
 		}
-		else if (mLoadListTopIndex != -1) {
+		else if (mLoadListTopIndex != -1 && !mKeepFilelistCursor) {
 			// 指定のインデックスを選択
 			mListScreenView.mFileListArea.setTopIndex(mLoadListTopIndex, (int) (20 * mDensity));
 		}
@@ -7525,6 +7569,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			itemList.add(res.getString(R.string.ope00)); // 未読にする
 			itemList.add(res.getString(R.string.ope01)); // 既読にする
 			itemList.add(res.getString(R.string.ope10)); // 先頭ページを開く
+			itemList.add(res.getString(R.string.libraryMenuDeleteSmb)); // SMBから削除
 		}
 		final String[] items = itemList.toArray(new String[0]);
 		mListDialog = new ListDialog(this, R.style.MyDialog, target.title, items, -1, new ListSelectListener() {
@@ -7543,6 +7588,9 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 							markOpenFromTop(first.fileName);
 						}
 						openLibraryVolume(volume);
+						break;
+					case 4:
+						confirmDeleteLibraryVolume(volume);
 						break;
 					default:
 						verifyLibraryWork(target);
@@ -7607,6 +7655,90 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 					resolved.dirPath, resolved.fileName, pushPage, pushMaxpage, -1, -1f);
 		}
 		refreshLibraryList();
+	}
+
+	// 書庫管理タブの巻1つを、SMB上のファイルごと削除する(確認ダイアログを出す)
+	private void confirmDeleteLibraryVolume(final LibraryEntry volume) {
+		if (volume == null) {
+			return;
+		}
+		final LibraryResolvedFile resolved = resolveLibraryFileLocation(volume);
+		if (resolved == null || resolved.server == DEF.INDEX_LOCAL
+				|| resolved.fileName == null || resolved.fileName.isEmpty() || resolved.fileName.endsWith("/")) {
+			Toast.makeText(mActivity, getResources().getString(R.string.everythingSearchNoServer), Toast.LENGTH_LONG).show();
+			return;
+		}
+		AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.MyDialog);
+		builder.setTitle(R.string.libraryMenuDeleteSmb);
+		builder.setMessage(String.format(getResources().getString(R.string.libraryDeleteSmbMsg), resolved.dirPath + resolved.fileName));
+		builder.setPositiveButton(R.string.btnOK, new DialogInterface.OnClickListener() {
+			public void onClick(DialogInterface dialog, int whichButton) {
+				deleteLibraryVolumeFromSmb(volume, resolved);
+			}
+		});
+		builder.setNegativeButton(R.string.btnCancel, null);
+		builder.create().show();
+	}
+
+	// SMB上のファイルを削除し、成功したら書庫管理のキャッシュ・既読情報・サムネイルも消して、
+	// サーバーに再スキャンを依頼する(サーバーのカタログに残ると「端末側を更新」で戻ってくるため)
+	private void deleteLibraryVolumeFromSmb(final LibraryEntry volume, final LibraryResolvedFile resolved) {
+		final int logLevel = Logcat.LOG_LEVEL_WARN;
+		ServerSelect servers = new ServerSelect(mSharedPreferences, this);
+		final String user = servers.getUser(resolved.server);
+		final String pass = servers.getPass(resolved.server);
+		final String host = servers.getHost(resolved.server);
+		final String fileUri = DEF.relativePath(mActivity, servers.getURI(resolved.server), resolved.dirPath, resolved.fileName);
+		final Handler mainHandler = new Handler(Looper.getMainLooper());
+		Logcat.w(logLevel, "書庫管理: SMBから削除します. " + volume.getFullPath());
+
+		new Thread(new Runnable() {
+			@Override
+			public void run() {
+				boolean ok = false;
+				String error = null;
+				try {
+					ok = FileAccess.delete(mActivity, fileUri, user, pass);
+				}
+				catch (Exception e) {
+					Logcat.e(logLevel, "書庫管理: SMBからの削除に失敗", e);
+					error = e.getLocalizedMessage();
+				}
+				final boolean deleted = ok;
+				final String errMsg = error;
+				mainHandler.post(new Runnable() {
+					@Override
+					public void run() {
+						Resources r = getResources();
+						if (!deleted) {
+							String msg = r.getString(R.string.delErrorMsg) + "\n" + resolved.dirPath + resolved.fileName;
+							if (errMsg != null) {
+								msg += "\n" + errMsg;
+							}
+							Toast.makeText(mActivity, msg, Toast.LENGTH_LONG).show();
+							return;
+						}
+						Logcat.w(logLevel, "書庫管理: SMBから削除しました. " + volume.getFullPath());
+						ArrayList<LibraryEntry> targets = new ArrayList<LibraryEntry>();
+						targets.add(volume);
+						LibraryCache.removeEntries(targets);
+
+						String key = DEF.createUrl(fileUri, user, pass);
+						Editor ed = mSharedPreferences.edit();
+						ed.remove(key);
+						ed.remove(key + "#date");
+						ed.remove(key + "#maxpage");
+						ed.apply();
+						ThumbnailLoader.deleteThumbnailCache(fileUri, mThumbSizeW, mThumbSizeH);
+
+						LibrarySyncClient.requestRescan(mSharedPreferences);
+						Toast.makeText(mActivity, String.format(r.getString(R.string.libraryDeleteSmbDone), resolved.fileName), Toast.LENGTH_LONG).show();
+						mLibraryVirtualFileList = null;
+						refreshLibraryList();
+					}
+				});
+			}
+		}).start();
 	}
 
 	// 作品の各巻が実際にSMB上に存在するか確認し、存在しない巻をキャッシュから削除する。
@@ -10160,17 +10292,40 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		else if (SetImageText.getSoftChgPage(mSharedPreferences)) {
 			// ページ移動時にリスト表示に従う場合
 			ArrayList<FileData> mfiles = mFileList.getFileList();
-			for (int i = 0; i < mfiles.size(); i++) {
-				int type = mfiles.get(i).getType();
-				switch (type) {
-					case FileData.FILETYPE_DIR: // ディレクトリ
-					case FileData.FILETYPE_TXT: // テキスト
-					case FileData.FILETYPE_ARC: // ZIP
-					case FileData.FILETYPE_EPUB: // Epub
-					case FileData.FILETYPE_PDF: // PDF
-					case FileData.FILETYPE_IMG: // イメージ
-						sortfiles.add(mfiles.get(i));
-						break;
+			// ArrayListの中身が参照できない可能性があるためtry～catchで囲む
+			try {
+				for (int i = 0; i < mfiles.size(); i++) {
+					int type = mfiles.get(i).getType();
+					switch (type) {
+						case FileData.FILETYPE_DIR: // ディレクトリ
+						case FileData.FILETYPE_TXT: // テキスト
+						case FileData.FILETYPE_ARC: // ZIP
+						case FileData.FILETYPE_EPUB: // Epub
+						case FileData.FILETYPE_PDF: // PDF
+						case FileData.FILETYPE_IMG: // イメージ
+							sortfiles.add(mfiles.get(i));
+							break;
+					}
+				}
+			}
+			catch (Exception e) {
+				Logcat.e(logLevel, "", e);
+				// ArrayListの中身が参照できない場合は通常のソートにする
+				for (FileData fd : files) {
+					int type = fd.getType();
+					switch (type) {
+						case FileData.FILETYPE_DIR: // ディレクトリ
+						case FileData.FILETYPE_TXT: // テキスト
+						case FileData.FILETYPE_ARC: // ZIP
+						case FileData.FILETYPE_EPUB: // Epub
+						case FileData.FILETYPE_PDF: // PDF
+						case FileData.FILETYPE_IMG: // イメージ
+							sortfiles.add(fd);
+							break;
+					}
+				}
+				if (!mSkipSortFilelist) {
+					Collections.sort(sortfiles, new FilenameComparator());
 				}
 			}
 		}
