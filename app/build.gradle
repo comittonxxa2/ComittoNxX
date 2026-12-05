@@ -10,7 +10,7 @@ def applicationName = "ComittoNxX"
 def versionMajor = 2
 def versionMinor = 4
 def versionPatch = 10
-def revision = "CT"
+def revision = "CU"
 
 // アプリに署名するため以下のファイルを作成して signingConfig の設定を記述してください
 apply from:'../signingConfigs/release.gradle', to: android
@@ -253,5 +253,5 @@ dependencies {
     implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
 
     implementation 'commons-net:commons-net:3.13.0'
-    implementation 'com.github.mwiede:jsch:2.28.8'
+    implementation 'com.github.mwiede:jsch:2.28.9'
 }
