@@ -187,6 +187,8 @@ public class FileListArea extends ListArea implements Handler.Callback {
 	private boolean mGauge;
 	private int mGaugePos;
 	private int mGaugeWidth;
+	private static int mRow = 0;
+	private static int mPos = 0;
 
 	private String[][][] mText;
 
@@ -1848,4 +1850,15 @@ public class FileListArea extends ListArea implements Handler.Callback {
 		}
 		return (short)height;
 	}
+	// ファイル一覧の座標を取得
+	public void getTopRowPos() {
+		mRow = mTopRow;
+		mPos = mTopPos;
+	}
+	// ファイル一覧の座標を復元
+	public void resumeTopRowPos() {
+		mTopRow = mRow;
+		mTopPos = mPos;
+	}
+
 }
