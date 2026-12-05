@@ -593,6 +593,9 @@
     <string name="libraryVerifyStart">サーバー上のファイルを確認しています...</string>
     <string name="libraryVerifyDone">%1$d巻を確認し、実在しない%2$d巻を削除しました</string>
     <string name="libraryVerifyError">確認できませんでした(サーバーに接続できない可能性があります)。何も削除していません.</string>
+    <string name="libraryMenuDeleteSmb">SMBから削除</string>
+    <string name="libraryDeleteSmbMsg">サーバー上のファイルを削除します。元に戻せません。\n\n%1$s</string>
+    <string name="libraryDeleteSmbDone">%1$s を削除しました</string>
     <string name="libraryFilterTitle">書庫管理を検索</string>
     <string name="libraryFilterHint">タイトルの一部を入力してください</string>
     <string name="maxthread00">自動</string>
@@ -751,6 +754,7 @@
     <string name="ToolbarPinchScaleDown">ズームアウト</string>
     <string name="ToolbarExitViewer">ビューアの終了</string>
     <string name="ToolbarReload">画像の再読込み</string>
+    <string name="DownloadImage">画像を保存</string>
 
     <string name="Toolbarpicsize00">元画像サイズ(テキストビュワーのみ)</string>
     <string name="Toolbarpicsize01">元画像サイズの2倍(テキストビュワーのみ)</string>
@@ -1025,6 +1029,7 @@
     <string name="enablebargrip">グリップ(ドラッグハンドル)を有効</string>
     <string name="enablewrap">画面端の自動折り返しを有効</string>
     <string name="wrapdirectionfloatingicon">画面端の折り返し方向</string>
+    <string name="toolchip">ツールチップ表示を有効</string>
 
     <string name="floatingicondir00">縦方向</string>
     <string name="floatingicondir01">横方向</string>
@@ -1256,6 +1261,11 @@
     <string name="inputpasswordnext">パスワードが正しくありません。\nもう一度入力してください。</string>
     <string name="inputpasswordfirst">暗号化されているためパスワードが必要です。</string>
     <string name="inputpasswordabort">パスワードの入力ミスが続いたため、処理を中止しました。</string>
-    <string name="passwordclear">圧縮ファイルのパスワードを消去しました</string>
+    <string name="passwordclear">圧縮ファイルのパスワードを消去しました</string>    <string name="fileerror">エラーが発生しました</string>
+    <string name="SaveImageSuccess">画像ファイルを保存しました.</string>
+    <string name="SaveImageError">画像ファイルの保存に失敗しました.</string>
+
+    <string name="imagedownloadformat00">JPEG</string>
+    <string name="imagedownloadformat01">PNG</string>
 
 </resources>
