@@ -267,6 +267,11 @@ public class TouchPanelView extends View {
 		true,
 		true,
 		true,
+		true,
+		true,	//	120
+		true,
+		true,
+		true,
 	};
 
 	// タッチパネル設定に有効な項目をtrueにする(テキストビューア)
@@ -391,6 +396,11 @@ public class TouchPanelView extends View {
 		false,
 		false,
 		false,
+		false,
+		false,	//	120
+		false,
+		false,
+		false,
 	};
 
 	// タッチパネル設定に有効な項目をtrueにする(EPUBビューア)
@@ -512,6 +522,11 @@ public class TouchPanelView extends View {
 		false,
 		false,
 		false,
+		false,
+		false,
+		false,
+		false,
+		false,	//	120
 		false,
 		false,
 		false,
@@ -640,6 +655,10 @@ public class TouchPanelView extends View {
 		R.string.kelvinMenu,	// 色温度
 		R.string.ZoomReset,
 		R.string.extfiltergMenu,	// 拡張フィルター
+		R.string.ToolbarReload,		// 画像の再読込み
+		R.string.pageNext,			// 1ページ次にずらす
+		R.string.pagePrev,			// 1ページ前にずらす
+		R.string.DownloadImage,		// 画像を保存
 	};
 
 	// ラジオボタンのアラートダイアログに表示するリストの文字列のテーブル

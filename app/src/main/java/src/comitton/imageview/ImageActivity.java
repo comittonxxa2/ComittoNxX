@@ -4,6 +4,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -70,6 +72,7 @@ import android.annotation.SuppressLint;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.GestureDetectorCompat;
 import androidx.core.view.OnApplyWindowInsetsListener;
@@ -80,6 +83,7 @@ import androidx.documentfile.provider.DocumentFile;
 import androidx.fragment.app.FragmentManager;
 
 import android.app.Dialog;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -98,6 +102,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
@@ -106,6 +111,8 @@ import android.os.Vibrator;
 import androidx.preference.PreferenceManager;
 import androidx.activity.OnBackPressedCallback;
 
+import android.provider.MediaStore;
+import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -122,6 +129,8 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.PopupWindow;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import src.comitton.common.ImageAccess;
@@ -233,6 +242,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			31,	// 画面の表示位置
 			41,	// アニメーション再生の一時停止
 			45,	// 画像の再読み込み
+			46,	// 画像を保存
 			LIST_PROFILE1,	// プロファイル1
 			LIST_PROFILE2,	// プロファイル2
 			LIST_PROFILE3,	// プロファイル3
@@ -283,6 +293,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		DEF.MENU_DISPLAY_POSITION,	// 画面の表示位置
 		DEF.MENU_DISPLAY_ANIMEPAUSE,	// アニメーション再生の一時停止
 		DEF.MENU_RELOAD,	// 画像の再読み込み
+		DEF.MENU_DOWNLOADIMAGE,	// 画像を保存
 		DEF.MENU_PROFILE1,	// プロファイル1
 		DEF.MENU_PROFILE2,	// プロファイル2
 		DEF.MENU_PROFILE3,	// プロファイル3
@@ -332,6 +343,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		R.string.DisplayPositionMenu,		// 画面の表示位置
 		R.string.AnimationPause,	// アニメーション再生の一時停止
 		R.string.ToolbarReload,	// 画像の再読込み
+		R.string.DownloadImage,	// 画像を保存
 		R.string.Profile1,		// プロファイル1
 		R.string.Profile2,		// プロファイル2
 		R.string.Profile3,		// プロファイル3
@@ -722,6 +734,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 	private static boolean mFloatingIconBarGrip;
 	private static boolean mFloatingIconWrap;
 	private static int mFloatingIconWrapDirection;
+	private static boolean mFloatingIconToolChip;
 
 	private static ImageButton[] imageButtons = null;
 
@@ -763,6 +776,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 
 	private static OrientationEventListener orientationEventListener = null;
 	private static int deviceOrientation = -1;
+	private String[] mCurrentTooltipLabels;
 
 	private static void RotateMain(AppCompatActivity activity, int orientation, int viewrota) {
 		if (orientation == OrientationEventListener.ORIENTATION_UNKNOWN) {
@@ -1046,7 +1060,8 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		Logcat.d(logLevel, "既読位置を取得します.");
 		mRestorePage = (!mReadPositionSyncSet) ? mSharedPreferences.getInt(DEF.createUrl(mFilePath, mUser, mPass), DEF.PAGENUMBER_UNREAD) : DEF.getPageWithFallback(mSharedPreferences, mFilePath, mUser, mPass);
 		// 「先頭ページで開く」指定(次/前のファイルを先頭で開く等)では、ローカル/サーバーの既読位置を無視する
-		boolean openFromTop = FileSelectActivity.consumeOpenFromTop(mFileName);
+		// ディレクトリのみの場合を追加
+		boolean openFromTop = FileSelectActivity.consumeOpenFromTop(mFileName, (mFileName.equals("")));
 		if (openFromTop) {
 			Logcat.d(logLevel, "先頭ページ指定のため既読位置を無視します.");
 			mRestorePage = DEF.PAGENUMBER_UNREAD;
@@ -3384,6 +3399,11 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		// タッチパネルの座標を設定する
 		TouchPanelView.SetTouchPosition((int)x, (int)y, cx, cy);
 
+		if (mFloatingIconEnable && !mFloatingIconCursorSw && mCurrentTooltipLabels != null) {
+			// ツールチップの表示座標を更新
+			updateTooltipByRawTouch(event.getRawX(), event.getRawY(), event.getActionMasked(), mCurrentTooltipLabels);
+		}
+
 		if (this.mDetector.onTouchEvent(event)) {
 			// タッチイベントで捕捉できる場合
 			switch (action) {
@@ -4920,6 +4940,18 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 				break;
 			case DEF.TAP_EXIT_VIEWER:
 				finishActivity(true);
+				break;
+			case DEF.TAP_RELOAD:
+				execReloadFile(mCurrentPage);
+				break;
+			case DEF.TAP_SHIFT_LEFT:
+				shiftPage(1);
+				break;
+			case DEF.TAP_SHIFT_RIGHT:
+				shiftPage(-1);
+				break;
+			case DEF.TAP_DOWNLOADIMAGE:
+				execDownloadImage(mCurrentPage);
 				break;
 		}
 	}
@@ -6588,6 +6620,11 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 				execReloadFile(mCurrentPage);
 				break;
 			}
+			case DEF.MENU_DOWNLOADIMAGE: {
+				// 画像の保存
+				execDownloadImage(mCurrentPage);
+				break;
+			}
 
 			default: {
 				if (id >= DEF.MENU_DIR_TREE) {
@@ -6942,6 +6979,18 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 				execReloadFile(mCurrentPage);
 				break;
 			}
+			case DEF.TOOLBAR_SHIFT_LEFT: {
+				shiftPage(1);
+				break;
+			}
+			case DEF.TOOLBAR_SHIFT_RIGHT: {
+				shiftPage(-1);
+				break;
+			}
+			case DEF.TOOLBAR_DOWNLOADIMAGE: {
+				execDownloadImage(mCurrentPage);
+				break;
+			}
 
 		}
 	}
@@ -7250,6 +7299,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			mFloatingIconBarGrip = FloatingIconDialog.getBarGrip(sharedPreferences);
 			mFloatingIconWrap = FloatingIconDialog.getWrap(sharedPreferences);
 			mFloatingIconWrapDirection = FloatingIconDialog.getWrapDirection(sharedPreferences);
+			mFloatingIconToolChip = FloatingIconDialog.getToolChip(sharedPreferences);
 			mBackgroundPause = SetImageActivity.getBackgroundPause(sharedPreferences);
 			mAnimationEnable = SetImageActivity.getAnimationEnable(sharedPreferences);
 			mAnimationScan = SetImageActivity.getAnimationScan(sharedPreferences);
@@ -9436,14 +9486,14 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		mFloatingIconSetting = true;
 		mFloatingIconDialog = new FloatingIconDialog(this, R.style.MyDialog, command_id, false, this, mHandler);
 
-		mFloatingIconDialog.setConfig(mFloatingIconDirectionMode, mFloatingIconSize, mFloatingIconHorizontal, mFloatingIconVertical, mFloatingIconTransparency, mFloatingIconEnable, mFloatingIconBarGrip, mFloatingIconWrap, mFloatingIconWrapDirection);
+		mFloatingIconDialog.setConfig(mFloatingIconDirectionMode, mFloatingIconSize, mFloatingIconHorizontal, mFloatingIconVertical, mFloatingIconTransparency, mFloatingIconEnable, mFloatingIconBarGrip, mFloatingIconWrap, mFloatingIconWrapDirection, mFloatingIconToolChip);
 		mFloatingIconDialog.setFloatingIconListner(new FloatingIconListenerInterface() {
 			@Override
-			public void onButtonSelect(int select, int size, int horizontal, int vertical, int transparency, int directionmode, boolean enable, boolean bargrip, boolean wrap, int wrapdirection) {
+			public void onButtonSelect(int select, int size, int horizontal, int vertical, int transparency, int directionmode, boolean enable, boolean bargrip, boolean wrap, int wrapdirection, boolean toolchip) {
 				// 選択状態を通知
 				boolean ischange = false;
 				// 変更があるかを確認(適用後のキャンセルの場合も含む)
-				if (mFloatingIconSize != size || mFloatingIconHorizontal != horizontal || mFloatingIconVertical != vertical || mFloatingIconTransparency != transparency || mFloatingIconDirectionMode != directionmode || mFloatingIconEnable != enable || mFloatingIconBarGrip != bargrip || mFloatingIconWrap != wrap || mFloatingIconWrapDirection != wrapdirection) {
+				if (mFloatingIconSize != size || mFloatingIconHorizontal != horizontal || mFloatingIconVertical != vertical || mFloatingIconTransparency != transparency || mFloatingIconDirectionMode != directionmode || mFloatingIconEnable != enable || mFloatingIconBarGrip != bargrip || mFloatingIconWrap != wrap || mFloatingIconWrapDirection != wrapdirection || mFloatingIconToolChip != toolchip) {
 					ischange = true;
 				}
 				mFloatingIconSize = size;
@@ -9455,6 +9505,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 				mFloatingIconBarGrip = bargrip;
 				mFloatingIconWrap = wrap;
 				mFloatingIconWrapDirection = wrapdirection;
+				mFloatingIconToolChip = toolchip;
 				// 戻す場合にも表示更新を適用
 				AddButton(layout, mActivity);
 				if (ischange) {
@@ -9470,6 +9521,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 					ed.putBoolean(DEF.KEY_FLOATINGICONBARGRIP, mFloatingIconBarGrip);
 					ed.putBoolean(DEF.KEY_FLOATINGICONWRAP, mFloatingIconWrap);
 					ed.putInt(DEF.KEY_FLOATINGICONWRAPDIRECTION, mFloatingIconWrapDirection);
+					ed.putBoolean(DEF.KEY_FLOATINGICONTOOLCHIP, mFloatingIconToolChip);
 					ed.apply();
 				}
 			}
@@ -9730,6 +9782,11 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 				// アイコンをリサイズする
 				imageButtons[i].setScaleType(ImageButton.ScaleType.FIT_XY);
 			}
+			String[] tooltipLabels = new String[length];
+			mCurrentTooltipLabels = new String[length];
+			if (mFloatingIconBarGrip) {
+				tooltipLabels[0] = "";
+			}
 			// グリップが有効の場合は1から始める
 			int count = (mFloatingIconBarGrip) ? 1 : 0;
 			// 設定を取得
@@ -9737,14 +9794,22 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			for (int i = 0; i < FloatingIconEditDialog.COMMAND_DRAWABLE.length; i++) {
 				int finali = mIndex[i];
 				if (mStates[mIndex[i]] && mFloatingIconEnable) {
+					tooltipLabels[count] = getFloatingIconTooltipText(finali);
 					// フローティングアイコンの画像を登録
 					imageButtons[count].setImageResource(FloatingIconEditDialog.COMMAND_DRAWABLE[mIndex[i]]);
+					mCurrentTooltipLabels[count] = tooltipLabels[count];
 					// フローティングアイコンのクリックイベントを実行
 		            imageButtons[count].setOnClickListener(v -> {
 						Message message = new Message();
 						message.what = DEF.HMSG_EVENT_FLOATINGICON;
 						message.arg1 = finali;
 						mHandler.sendMessage(message);
+					});
+					imageButtons[count].setOnTouchListener((v, event) -> {
+						// ツールチップの表示座標を更新
+						updateTooltipByRawTouch(event.getRawX(), event.getRawY(), event.getAction(), tooltipLabels);
+						// クリックイベントを阻害しない
+						return false;
 					});
 					count++;
 				}
@@ -9770,6 +9835,8 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 
 					@Override
 					public boolean onTouch(View v, MotionEvent event) {
+					// ツールチップの表示座標を更新
+					updateTooltipByRawTouch(event.getRawX(), event.getRawY(), event.getAction(), tooltipLabels);
 						switch (event.getAction()) {
 							case MotionEvent.ACTION_DOWN:
 								// タッチした瞬間の画面上の指の位置(絶対座標)を取得
@@ -10058,6 +10125,9 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			case DEF.FLOATING_SHIFT_RIGHT:
 				shiftPage(-1);
 				break;
+			case DEF.FLOATING_DOWNLOADIMAGE:
+				execDownloadImage(mCurrentPage);
+				break;
 		}
 	}
 
@@ -10185,6 +10255,138 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		imageButtons[0].setScaleType(ImageButton.ScaleType.FIT_XY);
 		// 十字アイコンの画像を登録
 		imageButtons[0].setImageResource(R.drawable.cursor);
+	}
+
+	private PopupWindow mIconTooltipPopup;
+	private TextView mIconTooltipText;
+	private int mCurrentTooltipIndex = -1;
+	// 先頭からのプロファイル1へのオフセット
+	private static final int FLOATING_OFFSET_PROFILE1 = 25;
+	// 先頭からのプロファイル10へのオフセット
+	private static final int FLOATING_OFFSET_PROFILE10 = 34;
+
+	// アイコン毎のツールチップ文言を返す
+	private String getFloatingIconTooltipText(int commandIndex) {
+		// 設定を取得
+		int[] mIndex = FloatingIconEditDialog.loadToolbarIndex(this);
+ 		for (int i = 0; i < FloatingIconEditDialog.COMMAND_DRAWABLE.length; i++) {
+	 		if (commandIndex == mIndex[i]) {
+
+				if (mIndex[i] >= FLOATING_OFFSET_PROFILE1 && mIndex[i] <= FLOATING_OFFSET_PROFILE10) {
+					if (mProfileWord[mIndex[i] - FLOATING_OFFSET_PROFILE1].equals("")) {
+						// 中身が未定義なら
+						return mActivity.getResources().getString(FloatingIconEditDialog.COMMAND_RES[mIndex[i]]);
+					}
+					else {
+						// 後半に中身を追加
+						return mActivity.getResources().getString(FloatingIconEditDialog.COMMAND_RES[mIndex[i]]) + " : " + mProfileWord[mIndex[i] - FLOATING_OFFSET_PROFILE1];
+					}
+				}
+				else {
+					return mActivity.getResources().getString(FloatingIconEditDialog.COMMAND_RES[mIndex[i]]);
+				}
+			}
+		}
+		return "";
+	}
+	// ツールチップを表示
+	private void showFloatingTooltip(View anchorIcon, String text) {
+		if (text == null || text.isEmpty() || anchorIcon == null || !anchorIcon.isShown()) {
+			hideFloatingTooltip();
+			return;
+		}
+		if (mIconTooltipPopup == null) {
+			Context context = anchorIcon.getContext();
+			TypedValue textColorValue = new TypedValue();
+			context.getTheme().resolveAttribute(android.R.attr.textColorPrimary, textColorValue, true);
+			int textColor = (textColorValue.resourceId != 0) ? ContextCompat.getColor(context, textColorValue.resourceId) : textColorValue.data;
+			TypedValue bgColorValue = new TypedValue();
+			context.getTheme().resolveAttribute(android.R.attr.colorBackground, bgColorValue, true);
+			int bgColor = (bgColorValue.resourceId != 0) ? ContextCompat.getColor(context, bgColorValue.resourceId) : bgColorValue.data;
+			mIconTooltipText = new TextView(context);
+			mIconTooltipText.setTextColor(textColor);
+			mIconTooltipText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+			mIconTooltipText.setBackgroundColor(bgColor);
+			int padH = dpToPx(8);
+			int padV = dpToPx(4);
+			mIconTooltipText.setPadding(padH, padV, padH, padV);
+			mIconTooltipPopup = new PopupWindow(mIconTooltipText, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+			// ツールチップ自体がタッチを奪わないようにする
+			mIconTooltipPopup.setTouchable(false);
+		}
+		mIconTooltipText.setText(text);
+		int[] iconLoc = new int[2];
+		anchorIcon.getLocationOnScreen(iconLoc);
+		// ツールチップの計測サイズを取得してアイコンの上部中央に表示
+		mIconTooltipText.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+		int popupW = mIconTooltipText.getMeasuredWidth();
+		int popupH = mIconTooltipText.getMeasuredHeight();
+		int x = iconLoc[0] + (anchorIcon.getWidth() - popupW) / 2;
+		int y = iconLoc[1] - popupH - dpToPx(6);
+		// 画面上端にはみ出す場合はアイコンの下側に表示
+		if (y < dpToPx(8)) {
+			y = iconLoc[1] + anchorIcon.getHeight() + dpToPx(6);
+		}
+		if (mIconTooltipPopup.isShowing()) {
+			mIconTooltipPopup.update(x, y, -1, -1);
+		}
+		else {
+			mIconTooltipPopup.showAtLocation(anchorIcon, Gravity.NO_GRAVITY, x, y);
+		}
+	}
+	// ツールチップを隠す
+	private void hideFloatingTooltip() {
+		mCurrentTooltipIndex = -1;
+		if (mIconTooltipPopup != null && mIconTooltipPopup.isShowing()) {
+			mIconTooltipPopup.dismiss();
+		}
+	}
+	// 指定した画面座標に重なっている imageButtons のインデックスを返す
+	private int findOverlappedIconIndex(float rawX, float rawY) {
+		if (imageButtons == null) {
+			return -1;
+		}
+		int[] loc = new int[2];
+		for (int i = 0; i < imageButtons.length; i++) {
+			ImageButton btn = imageButtons[i];
+			if (btn == null || btn.getVisibility() != View.VISIBLE || !btn.isShown()) {
+				// 該当なしの場合はスキップ
+				continue;
+			}
+			btn.getLocationOnScreen(loc);
+			int left = loc[0];
+			int top = loc[1];
+			int right = left + btn.getWidth();
+			int bottom = top + btn.getHeight();
+			if (rawX >= left && rawX <= right && rawY >= top && rawY <= bottom) {
+				// imageButtonsのインデックスを返す
+				return i;
+			}
+		}
+		return -1;
+	}
+	// ツールチップの表示座標を更新
+	private void updateTooltipByRawTouch(float rawX, float rawY, int action, String[] tooltipLabels) {
+		if (!mFloatingIconToolChip) return;
+		if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+			hideFloatingTooltip();
+			return;
+		}
+		// 指定した画面座標に重なっている imageButtons のインデックスを返す
+		int hitIndex = findOverlappedIconIndex(rawX, rawY);
+		if (hitIndex < 0) {
+			// ツールチップを隠す
+			hideFloatingTooltip();
+			return;
+		}
+		if (hitIndex != mCurrentTooltipIndex) {
+			// 重なっている imageButtons のインデックスが変化した場合
+			mCurrentTooltipIndex = hitIndex;
+			// アイコン毎のツールチップ文言を返す
+			String label = (tooltipLabels != null && hitIndex < tooltipLabels.length) ? tooltipLabels[hitIndex] : "";
+			// ツールチップを表示
+			showFloatingTooltip(imageButtons[hitIndex], label);
+		}
 	}
 
 	private static AnimatedImageDrawable animatedGifDrawable;
@@ -10363,5 +10565,181 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 	private void execReloadFile(int page) {
 		// バックグラウンド処理でページの再読み込みを実行
 		mImageMgr.ReloadPage(page);
+	}
+	// 画像の保存
+	private void execDownloadImage(int page) {
+		int logLevel = Logcat.LOG_LEVEL_WARN;
+		String mDecompPath = mImageMgr.decompFile(page, null);
+		if(mDecompPath != null) {
+			try {
+				Logcat.d(logLevel, "イメージファイルを開きます. mURI=" + mURI);
+				Logcat.d(logLevel, "mDecompPath=" + mDecompPath);
+				Bitmap mBitmap = mImageMgr.GetBitmapFromPath(this, mDecompPath, null);
+				if (mBitmap == null) {
+					Logcat.e(logLevel, "ビットマップ取得に失敗しました.");
+				}
+				else {
+					Logcat.d(logLevel, "ビットマップ取得に成功しました.");
+				}
+				String filename = SetImageActivity.getImageDownloadFilename(mSharedPreferences);
+				int format = SetImageActivity.getImageDownloadFormat(mSharedPreferences);
+				if (SetImageActivity.getImageDownloadDateTime(mSharedPreferences)) {
+					LocalDateTime now = LocalDateTime.now();
+					DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+					filename = filename + now.format(formatter);
+				}
+				// 非同期保存を処理
+				ImageSaver.saveBitmapAsync(this, mBitmap, filename, format, isSuccess -> {
+					// ここから下はメインスレッドで実行される
+					// 画面がすでに閉じられている場合はUI操作をスキップして安全に終了
+					if (isFinishing() || isDestroyed()) {
+						return;
+					}
+					if (isSuccess) {
+						Toast.makeText(this, getString(R.string.SaveImageSuccess), Toast.LENGTH_SHORT).show();
+					}
+					else {
+						;
+						Toast.makeText(this, getString(R.string.SaveImageError), Toast.LENGTH_SHORT).show();
+					}
+				});
+			}
+			catch (Exception e) {
+				Logcat.e(logLevel, "エラーが発生しました." , e);
+				throw new RuntimeException(e);
+			}
+		}
+	}
+	// 非同期保存を処理
+	private class ImageSaver {
+		// 完了通知用のコールバックインターフェース
+		public interface SaveCallback {
+			void onComplete(boolean isSuccess);
+		}
+		// シングルスレッドのExecutor(順番に安全に保存処理を行う)
+		private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+		// メインスレッド(UIスレッド)への通知用Handler
+		private static final Handler mainHandler = new Handler(Looper.getMainLooper());
+		// Bitmapを非同期でダウンロードフォルダに保存する
+		public static void saveBitmapAsync(Context context, Bitmap bitmap, String fileName, int format, SaveCallback callback) {
+			int logLevel = Logcat.LOG_LEVEL_WARN;
+			// Activityのメモリリークを防ぐためApplicationContextを取得
+			Context appContext = context.getApplicationContext();
+			// バックグラウンドスレッドで保存処理を実行
+			executor.execute(() -> {
+				boolean isSuccess = false;
+				String savedPath = SetImageActivity.getImageDownloadDirectory(mSharedPreferences);
+				if (savedPath != null) {
+					try {
+						isSuccess = saveToSavedPreferencePath(appContext, savedPath, bitmap, fileName, format);
+					}
+					catch (Exception e) {
+						Logcat.e(logLevel, "エラーが発生しました." , e);
+					}
+				}
+				// カスタムフォルダが未設定、または削除されていて保存できなかった場合はシステム標準のDownloadへ保存
+				if (!isSuccess) {
+					isSuccess = saveToSystemDownloads(appContext, bitmap, fileName, format);
+				}
+				// 結果をメインスレッド(UIスレッド)に戻して通知
+				boolean finalResult = isSuccess;
+				mainHandler.post(() -> {
+					if (callback != null) {
+						callback.onComplete(finalResult);
+					}
+				});
+			});
+		}
+		// SharedPreferencesの値(ファイルパス または content:// URI)に応じてBitmapを保存する
+		private static boolean saveToSavedPreferencePath(Context context, String savedPathOrUri, Bitmap bitmap, String fileName, int format) {
+			if (savedPathOrUri == null || savedPathOrUri.isEmpty()) {
+				return false;
+			}
+			String mimeType = (format == 1) ? "image/png" : "image/jpeg";
+			String extension = (format == 1) ? ".png" : ".jpg";
+			String fullFileName = fileName + ((format == 1) ? ".png" : ".jpg");
+			Bitmap.CompressFormat compressFormat = (format == 1) ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG;
+			// "content://" で始まる場合(OpenDocumentTreeで取得したURI)
+			if (savedPathOrUri.startsWith("content://")) {
+				try {
+					Uri treeUri = Uri.parse(savedPathOrUri);
+					DocumentFile pickedDir = DocumentFile.fromTreeUri(context, treeUri);
+					if (pickedDir != null && pickedDir.exists() && pickedDir.canWrite()) {
+						DocumentFile newFile = pickedDir.createFile(mimeType, fullFileName);
+						if (newFile != null) {
+							try (OutputStream out = context.getContentResolver().openOutputStream(newFile.getUri())) {
+								return out != null && bitmap.compress(compressFormat, 100, out);
+							}
+						}
+					}
+				}
+				catch (Exception e) {
+					e.printStackTrace();
+				}
+				return false;
+			}
+			// "/storage/..." のような通常のファイルパス文字列の場合
+			File dir = new File(savedPathOrUri);
+			if (!dir.exists() && !dir.mkdirs()) {
+				return false;
+			}
+			// ここで重複チェックを行い、同名があれば "fileName (1).png" 等にリネームされたFileを取得
+			File targetFile = getUniqueFile(dir, fileName, extension);
+			try (OutputStream out = new FileOutputStream(targetFile)) {
+				boolean result = bitmap.compress(compressFormat, 100, out);
+				out.flush();
+				return result;
+			}
+			catch (IOException | SecurityException e) {
+				// Android 10 (API 29) など、直接パス書き込みがブロックされた場合はfalseを返す
+				e.printStackTrace();
+				return false;
+			}
+		}
+		// 実際の保存処理(バックグラウンドスレッドから呼ばれる)
+		private static boolean saveToSystemDownloads(Context context, Bitmap bitmap, String fileName, int format) {
+			String extension = (format == 1) ? ".png" : ".jpg";
+			Bitmap.CompressFormat compressFormat = (format == 1) ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG;
+			String fullFileName = fileName + extension;
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				ContentValues values = new ContentValues();
+				values.put(MediaStore.Downloads.DISPLAY_NAME, fullFileName);
+				ContentResolver resolver = context.getContentResolver();
+				Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+				if (uri == null) return false;
+				try (OutputStream out = resolver.openOutputStream(uri)) {
+					// png/jpegを作成
+					return out != null && bitmap.compress(compressFormat, 100, out);
+				}
+				catch (IOException e) {
+					return false;
+				}
+			}
+			else {
+				// API 28以下の直接File保存ではgetUniqueFileで重複リネームを適用
+				File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+				if (!dir.exists() && !dir.mkdirs()) return false;
+				File targetFile = getUniqueFile(dir, fileName, extension);
+				try (OutputStream out = new FileOutputStream(targetFile)) {
+					// png/jpegを作成
+					return bitmap.compress(compressFormat, 100, out);
+				}
+				catch (IOException e) {
+					return false;
+				}
+			}
+		}
+		// フォルダ内に同名ファイルが存在する場合、"(1)", "(2)" を付けて重複しないFileを返す
+		private static File getUniqueFile(File dir, String baseName, String extension) {
+			File file = new File(dir, baseName + extension);
+			int count = 1;
+			// 同名ファイルが存在する間はループして番号を増やす
+			while (file.exists()) {
+				String numberedName = baseName + " (" + count + ")" + extension;
+				file = new File(dir, numberedName);
+				count++;
+			}
+			return file;
+		}
 	}
 }
