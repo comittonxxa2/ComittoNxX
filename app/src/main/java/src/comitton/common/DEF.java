@@ -251,6 +251,7 @@ public class DEF {
 	public static final int MENU_HORIZONTIALWRITING = Menu.FIRST + 82;
 	public static final int MENU_EXT_FILTER = Menu.FIRST + 83;
 	public static final int MENU_RELOAD = Menu.FIRST + 84;
+	public static final int MENU_DOWNLOADIMAGE = Menu.FIRST + 85;
 	// ブックマークおよび目次でページ番号の上限に達してしまうため増やしてみた
 	public static final int MENU_BOOKMARK = Menu.FIRST + 100000;
 	public static final int MENU_CHAPTER = Menu.FIRST + 200000;
@@ -316,6 +317,9 @@ public class DEF {
 	public static final int TOOLBAR_PLAYPAUSE = 1046;
 	public static final int TOOLBAR_NAVIBACK = 1047;
 	public static final int TOOLBAR_RELOAD = 1048;
+	public static final int TOOLBAR_SHIFT_LEFT = 1049;
+	public static final int TOOLBAR_SHIFT_RIGHT = 1050;
+	public static final int TOOLBAR_DOWNLOADIMAGE = 1051;
 	public static final int TOOLBAR_DISMISS = 1100;
 
 	public static final int TOOLBAR_EVENT_LEFTMOST = 0;
@@ -364,6 +368,9 @@ public class DEF {
 	public static final int TOOLBAR_EVENT_PLAYPAUSE = 43;
 	public static final int TOOLBAR_EVENT_NAVIBACK = 44;
 	public static final int TOOLBAR_EVENT_RELOAD = 45;
+	public static final int TOOLBAR_EVENT_SHIFT_LEFT = 46;
+	public static final int TOOLBAR_EVENT_SHIFT_RIGHT = 47;
+	public static final int TOOLBAR_EVENT_DOWNLOADIMAGE = 48;
 
 	public static final int SHARE_SINGLE = 2001;
 	public static final int SHARE_LR = 2002;
@@ -419,6 +426,7 @@ public class DEF {
 	public static final int FLOATING_RELOAD = 1049;
 	public static final int FLOATING_SHIFT_LEFT = 1050;
 	public static final int FLOATING_SHIFT_RIGHT = 1051;
+	public static final int FLOATING_DOWNLOADIMAGE = 1052;
 
 	public static final int READ_REQUEST_CODE = 42;
 	public static final int WRITE_REQUEST_CODE = 43;
@@ -735,6 +743,7 @@ public class DEF {
 	public static final String KEY_CLEARTOP = "ClearTop";
 	public static final String KEY_KEEPSORTSHUFFLE = "KeepSortShuffle";
 	public static final String KEY_KEEPFILELISTCURSOR = "KeepFilelistCursor";
+	public static final String KEY_UPDATEREADINGRATE = "UpdateReadingRate";
 	public static final String KEY_DISABLELISTICON = "DisableListIcon";
 	public static final String KEY_SORTDIRTOP = "SoftDirTop";
 	public static final String KEY_SORTFILETOP = "SoftFileTop";
@@ -1050,6 +1059,13 @@ public class DEF {
 	public static final int WEBSERVER_AUTH_BASIC = 1;
 	public static final int WEBSERVER_AUTH_DIGEST = 2;
 
+	public static final String KEY_IMAGEDOWNLOADFILENAME = "ImageDownloadFilename";
+	public static final String KEY_IMAGEDOWNLOADFORMAT = "ImageDownloadFormat";
+	public static final String KEY_IMAGEDOWNLOADDATETIME = "ImageDownloadDateTime";
+	public static final String KEY_IMAGEDOWNLOAD_DIRECTORY = "ImageDownloadDirectory";
+
+	public static final String DEFAULT_IMAGEDOWNLOADFILENAME = "downloaded_image";
+
 	public static final int HMSG_BOOKMARKSYNC_RESULT = 34;
 	public static final int HMSG_READPOSITION_PULL_RESULT = 35;
 	public static final int HMSG_HISTORYSYNC_RESULT = 36;
@@ -1074,6 +1090,7 @@ public class DEF {
 
 	public static final String KEY_FLOATINGICONWRAP = "FloatingIconWrap";
 	public static final String KEY_FLOATINGICONWRAPDIRECTION = "FloatingIconWrapDirection";
+	public static final String KEY_FLOATINGICONTOOLCHIP = "FloatingIconToolChip";
 
 	public static final String KEY_SETARCHIVEPASSWORD = "SetArchivePassword";
 	public static final String KEY_SAVEARCHIVEPASSWORD = "SaveArchivePassword";
@@ -2457,6 +2474,10 @@ public class DEF {
 	public static final int TAP_KELVINMENU = 116;	// 色温度
 	public static final int TAP_ZOOMRESET = 117;	// ズームリセット
 	public static final int TAP_EXT_FILTER = 118;	// 拡張フィルター
+	public static final int TAP_RELOAD = 119;		// 画像の再読込み
+	public static final int TAP_SHIFT_LEFT = 120;	// 1ページ次にずらす
+	public static final int TAP_SHIFT_RIGHT = 121;	// 1ページ前にずらす
+	public static final int TAP_DOWNLOADIMAGE = 122;	// 画像をダウンロード
 
 	// イメージビューア用のタップ操作の初期値
 	public static final int TAP_PATTERN_I01_DEFAULT_01 = TAP_TOOLBARLEFT1;
