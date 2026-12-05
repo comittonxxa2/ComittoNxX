@@ -161,6 +161,41 @@ public class LibrarySyncClient {
         }).start();
     }
 
+    /**
+     * サーバー側スキャナーに即時の再スキャンを依頼する(完了は待たない)。
+     * 書庫管理からSMB上のファイルを削除した後、サーバーのカタログに削除済みの巻が残り、
+     * 次の「端末側を更新」で戻ってこないようにするために呼ぶ。
+     * 失敗(未設定・通信エラー・429の待ち時間中)は無視する。サーバー側の定期スキャンでも消えるため。
+     */
+    public static void requestRescan(final SharedPreferences sp) {
+        if (!isConfigured(sp)) {
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(baseUrl(sp) + "/rescan").openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(15000);
+                    applyAuth(conn, sp);
+                    int code = conn.getResponseCode();
+                    Logcat.w(Logcat.LOG_LEVEL_WARN, "書庫管理: 再スキャンを依頼. HTTP " + code);
+                }
+                catch (Exception e) {
+                    Logcat.e(Logcat.LOG_LEVEL_WARN, "書庫管理: 再スキャンの依頼に失敗", e);
+                }
+                finally {
+                    if (conn != null) {
+                        conn.disconnect();
+                    }
+                }
+            }
+        }).start();
+    }
+
     private static void sendError(Handler handler, String error) {
         Message msg = handler.obtainMessage(DEF.HMSG_TOAST, error);
         handler.sendMessage(msg);
