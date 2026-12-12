@@ -1246,6 +1246,10 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		super.onPause();
 		int logLevel = Logcat.LOG_LEVEL_WARN;
 		Logcat.v(logLevel, "開始します.");
+		if (mAutoPlay) {
+			setAutoPlay(false);
+		}
+		dismissFloatingTooltipLegacy();
 
 		if (!mFinishActivity && mSavePage && !mReadBreak) {
 			saveCurrentPage();
@@ -1287,6 +1291,17 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		super.onDestroy();
 		int logLevel = Logcat.LOG_LEVEL_WARN;
 		Logcat.i(logLevel, "開始します.");
+		cleanupHandler();
+		if (mHandler != null) {
+			mHandler.removeCallbacksAndMessages(null);
+		}
+		dismissFloatingTooltipLegacy();
+		dismissDialogSafely(mCloseDialog);
+		mCloseDialog = null;
+		mFloatingIconDialog = null;
+		mPageDlg = null;
+		mThumbDlg = null;
+		mNoneProgressDialog = null;
 
 		if (mWaitHandler != null) {
 			mWaitHandler.removeCallbacksAndMessages(null);
@@ -1302,6 +1317,32 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		}
 		System.gc();
 		Logcat.i(logLevel, "終了します.");
+	}
+
+	private void dismissFloatingTooltipLegacy() {
+		if (mIconTooltipPopup != null) {
+			try {
+				if (mIconTooltipPopup.isShowing()) {
+					mIconTooltipPopup.dismiss();
+				}
+			}
+			catch (Exception ignored) {
+			}
+			mIconTooltipPopup = null;
+			mIconTooltipText = null;
+		}
+	}
+
+	private void dismissDialogSafely(Dialog dialog) {
+		if (dialog != null) {
+			try {
+				if (dialog.isShowing()) {
+					dialog.dismiss();
+				}
+			}
+			catch (Exception ignored) {
+			}
+		}
 	}
 
 	/**
@@ -1808,6 +1849,9 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 	String mWorkMessage = "";
 	// スレッドからの通知取得
 	public boolean handleMessage(Message msg) {
+		if (msg == null || isFinishing() || isDestroyed()) {
+			return false;
+		}
 		int logLevel = Logcat.LOG_LEVEL_WARN;
 		Logcat.d(logLevel, "開始します. msg.what=" + msg.what);
 
@@ -8036,32 +8080,44 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 
 		mSourceImage[0] = null;
 		mSourceImage[1] = null;
-		mImageView.setImageBitmap(mSourceImage);
-		mImageView.breakThread();
-
-		// ZIPをオープンしていたら閉じる
-		if (mImageMgr != null) {
-			// 読み込み停止
-			mImageMgr.setBreakTrigger();
-
-			// キャッシュ読込スレッド停止
-			mImageMgr.closeFiles();
-			if (mDelShare) {
-				// 共有一時ファイルの削除
-				mImageMgr.deleteShareCache();
-			}
+		if (mImageView != null) {
+			mImageView.setImageBitmap(mSourceImage);
+			mImageView.breakThread();
 		}
-		// キャッシュをクリア
-		mImageMgr.clearMemCache();
-
-		if (mBitmapLoading) {
-			mTerminate = true;
+		if (isFinishing() || isDestroyed()) {
+			cleanupHandler();
 			return;
 		}
-		else {
-			// 即終了
-			System.gc();
-			finish();
+		try {
+			// ZIPをオープンしていたら閉じる
+			if (mImageMgr != null) {
+				// 読み込み停止
+				mImageMgr.setBreakTrigger();
+				mImageMgr.setCacheSleep(true);
+				// キャッシュ読込スレッド停止
+				mImageMgr.closeFiles();
+				if (mDelShare) {
+					// 共有一時ファイルの削除
+					mImageMgr.deleteShareCache();
+				}
+				// キャッシュをクリア
+				mImageMgr.clearMemCache();
+			}
+		}
+		catch (Exception e) {
+			Logcat.w(Logcat.LOG_LEVEL_WARN, "終了時の ImageManager 解放中に例外が発生しました.", e);
+		}
+		finally {
+			if (mBitmapLoading) {
+				mTerminate = true;
+				return;
+			}
+			else {
+				// 即終了
+				System.gc();
+				cleanupHandler();
+				finish();
+			}
 		}
 	}
 
@@ -10569,45 +10625,49 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 	// 画像の保存
 	private void execDownloadImage(int page) {
 		int logLevel = Logcat.LOG_LEVEL_WARN;
+		if (mImageMgr == null || mSharedPreferences == null) {
+			return;
+		}
 		String mDecompPath = mImageMgr.decompFile(page, null);
-		if(mDecompPath != null) {
-			try {
-				Logcat.d(logLevel, "イメージファイルを開きます. mURI=" + mURI);
-				Logcat.d(logLevel, "mDecompPath=" + mDecompPath);
-				Bitmap mBitmap = mImageMgr.GetBitmapFromPath(this, mDecompPath, null);
-				if (mBitmap == null) {
-					Logcat.e(logLevel, "ビットマップ取得に失敗しました.");
+		if (mDecompPath == null) {
+			return;
+		}
+		try {
+			Logcat.d(logLevel, "イメージファイルを開きます. mURI=" + mURI);
+			Logcat.d(logLevel, "mDecompPath=" + mDecompPath);
+			Bitmap bitmap = mImageMgr.GetBitmapFromPath(this, mDecompPath, null);
+			if (bitmap == null) {
+				Logcat.e(logLevel, "ビットマップ取得に失敗しました.");
+				Toast.makeText(this, getString(R.string.SaveImageError), Toast.LENGTH_SHORT).show();
+				return;
+			}
+			Logcat.d(logLevel, "ビットマップ取得に成功しました.");
+			String filename = SetImageActivity.getImageDownloadFilename(mSharedPreferences);
+			int format = SetImageActivity.getImageDownloadFormat(mSharedPreferences);
+			if (SetImageActivity.getImageDownloadDateTime(mSharedPreferences)) {
+				LocalDateTime now = LocalDateTime.now();
+				DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+				filename = filename + now.format(formatter);
+			}
+			final String finalFilename = filename;
+			// 非同期保存を処理
+			ImageSaver.saveBitmapAsync(this, bitmap, finalFilename, format, isSuccess -> {
+				// ここから下はメインスレッドで実行される
+				// 画面がすでに閉じられている場合はUI操作をスキップして安全に終了
+				if (isFinishing() || isDestroyed()) {
+					return;
+				}
+				if (isSuccess) {
+					Toast.makeText(this, getString(R.string.SaveImageSuccess), Toast.LENGTH_SHORT).show();
 				}
 				else {
-					Logcat.d(logLevel, "ビットマップ取得に成功しました.");
+					Toast.makeText(this, getString(R.string.SaveImageError), Toast.LENGTH_SHORT).show();
 				}
-				String filename = SetImageActivity.getImageDownloadFilename(mSharedPreferences);
-				int format = SetImageActivity.getImageDownloadFormat(mSharedPreferences);
-				if (SetImageActivity.getImageDownloadDateTime(mSharedPreferences)) {
-					LocalDateTime now = LocalDateTime.now();
-					DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-					filename = filename + now.format(formatter);
-				}
-				// 非同期保存を処理
-				ImageSaver.saveBitmapAsync(this, mBitmap, filename, format, isSuccess -> {
-					// ここから下はメインスレッドで実行される
-					// 画面がすでに閉じられている場合はUI操作をスキップして安全に終了
-					if (isFinishing() || isDestroyed()) {
-						return;
-					}
-					if (isSuccess) {
-						Toast.makeText(this, getString(R.string.SaveImageSuccess), Toast.LENGTH_SHORT).show();
-					}
-					else {
-						;
-						Toast.makeText(this, getString(R.string.SaveImageError), Toast.LENGTH_SHORT).show();
-					}
-				});
-			}
-			catch (Exception e) {
-				Logcat.e(logLevel, "エラーが発生しました." , e);
-				throw new RuntimeException(e);
-			}
+			});
+		}
+		catch (Exception e) {
+			Logcat.e(logLevel, "エラーが発生しました.", e);
+			Toast.makeText(this, getString(R.string.SaveImageError), Toast.LENGTH_SHORT).show();
 		}
 	}
 	// 非同期保存を処理

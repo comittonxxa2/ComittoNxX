@@ -4503,8 +4503,15 @@ public class ImageManager extends InputStream implements Runnable {
 		// ちょっとだけ更新頻度を増やしてみる
 		if (!mThreadLoading && nowTime - mStartTime > (mMsgCount + 1) * 500) {
 			mMsgCount++;
-			int prog = (int) ((long) mReadSize * 100 / mDataSize);
-			int rate = (int) ((long) mReadSize * 10 / (nowTime - mStartTime));
+			int prog = 0;
+			if (mDataSize > 0) {
+				prog = (int) Math.min(100L, Math.max(0L, (long) mReadSize * 100L / mDataSize));
+			}
+			long elapsedMs = nowTime - mStartTime;
+			int rate = 0;
+			if (elapsedMs > 0) {
+				rate = (int) ((long) mReadSize * 10L / elapsedMs);
+			}
 			sendHandler(DEF.HMSG_LOADING, prog << 24 | 0x0100 | mFromType, rate, null);
 		}
 		Logcat.d(logLevel, MessageFormat.format("終了します. ret={0}", new Object[]{ret}));
@@ -4850,13 +4857,37 @@ public class ImageManager extends InputStream implements Runnable {
 		}
 	}
 
+	private void requestStop() {
+		mCloseFlag = true;
+		mRunningFlag = false;
+		mCacheBreak = true;
+	}
+
+	private boolean isStopRequested() {
+		return mCloseFlag || !mRunningFlag || Thread.currentThread().isInterrupted();
+	}
+
 	public synchronized void cmpClose() throws IOException {
+		requestStop();
 		if (mWorkStream != null) {
 			try {
 				mWorkStream.close();
 			}
-			catch (Exception ignored) {}
-			mWorkStream = null;
+			catch (IOException e) {
+			}
+			finally {
+				mWorkStream = null;
+			}
+		}
+		if (mRarStream != null) {
+			try {
+				mRarStream.close();
+			}
+			catch (Exception e) {
+			}
+			finally {
+				mRarStream = null;
+			}
 		}
 		if (mFileType == FILETYPE_RAR) {
 			// RARの領域解放
@@ -4871,10 +4902,11 @@ public class ImageManager extends InputStream implements Runnable {
 			try {
 				archive.close();
 			}
-			catch (Exception ignored) {
-				// なにもしない
+			catch (Exception e) {
 			}
-			archive = null;
+			finally {
+				archive = null;
+			}
 		}
 		if (mArchiveInStream != null) {
 			// SMB/ローカル/SAF経由で開いたままになっているアーカイブ本体のストリームを閉じる.
@@ -4882,10 +4914,11 @@ public class ImageManager extends InputStream implements Runnable {
 			try {
 				mArchiveInStream.close();
 			}
-			catch (Exception ignored) {
-				// なにもしない
+			catch (IOException e) {
 			}
-			mArchiveInStream = null;
+			finally {
+				mArchiveInStream = null;
+			}
 		}
 		if (archive != null) {
 			// ネイティブ側の7-Zip-JBindingのアーカイブハンドルを解放する
@@ -4908,6 +4941,30 @@ public class ImageManager extends InputStream implements Runnable {
 				// なにもしない
 			}
 			mArchiveInStream = null;
+		}
+		// PdfRenderer を閉じる
+		if (mPdfRenderer != null) {
+			try {
+				mPdfRenderer.close();
+			}
+			catch (Exception e) {
+			}
+			finally {
+				mPdfRenderer = null;
+			}
+		}
+		// JNI 側の終了処理(RAR / 画像キャッシュライブラリ)
+		try {
+			CallJniLibrary.rarClose();
+		}
+		catch (Exception e) {
+		}
+		if (mCacheIndex >= 0) {
+			try {
+				CallImgLibrary.ImageTerminate(mActivity, mHandler, mCacheIndex);
+			}
+			catch (Exception e) {
+			}
 		}
 	}
 
@@ -5458,6 +5515,14 @@ public class ImageManager extends InputStream implements Runnable {
 		return bm;
 	}
 
+	private boolean isValidPageIndex(int page) {
+		return mFileList != null && page >= 0 && page < mFileList.length;
+	}
+
+	private boolean isValidCacheIndex(int page) {
+		return isValidPageIndex(page) && mMemCacheFlag != null && page < mMemCacheFlag.length;
+	}
+
 	@SuppressLint("Range")
     private int SizeCheckImage(int page) {
 		int logLevel = Logcat.LOG_LEVEL_WARN;
@@ -5643,13 +5708,18 @@ public class ImageManager extends InputStream implements Runnable {
 
 	private int SizeCheckImage(int page, InputStream inputStream, int[] imagesize) {
 		int logLevel = Logcat.LOG_LEVEL_WARN;
-		Logcat.d(logLevel, "開始します. page=" + page + ", " + mFileList[page].name);
 		int returnCode = 0;
 
-		if (page < -1 || mFileList.length <= page) {
+		if (!isValidPageIndex(page)) {
+			Logcat.w(logLevel, "Page is out of range. page=" + page);
 			// 範囲外
 			return -6;
 		}
+		if (imagesize == null || imagesize.length < 2) {
+			Logcat.e(logLevel, "imagesize is invalid.");
+			return -1;
+		}
+		Logcat.d(logLevel, "開始します. page=" + page + ", " + mFileList[page].name);
 		if (mFileList[page].width > 0) {
 			return -7;
 		}
@@ -5735,14 +5805,13 @@ public class ImageManager extends InputStream implements Runnable {
 
 	public Bitmap GetBitmapNative(InputStream inputStream, int page, int scale, Bitmap bm) {
 		int logLevel = Logcat.LOG_LEVEL_WARN;
-
-		Logcat.d(logLevel, "開始します. page=" + page + ", scale=" + scale + ", " + mFileList[page].name);
-
-		if (page < 0 || mFileList.length <= page) {
+		if (!isValidPageIndex(page)) {
 			// 範囲外
-			Logcat.e(logLevel, "Page is out of range. " + mFileList[page].name);
+			Logcat.e(logLevel, "Page is out of range. page=" + page);
 			return null;
 		}
+		Logcat.d(logLevel, "開始します. page=" + page + ", scale=" + scale + ", " + mFileList[page].name);
+
 		if (mFileList[page].width <= 0 || mFileList[page].height <= 0) {
 			Logcat.e(logLevel, "Image size is invalid. width=" + mFileList[page].width + ", height=" + mFileList[page].height + ", " + mFileList[page].name);
 			return null;
@@ -5816,7 +5885,14 @@ public class ImageManager extends InputStream implements Runnable {
 			Logcat.e(logLevel, "bufferd size is short. total=" + total + ", orglen=" + orglen);
 			return null;
 		} else {
+			if (width <= 0 || height <= 0) {
+				Logcat.e(logLevel, "Invalid bitmap dimensions: " + width + "x" + height);
+				return null;
+			}
 			bm = Bitmap.createBitmap(width, height, Config.RGB_565);
+			if (bm == null) {
+				return null;
+			}
 			try {
 				Logcat.d(logLevel, "CallImgLibrary.ImageGetBitmap start. exttype=" + exttype + ", scale=" + scale);
 				ret = CallImgLibrary.ImageGetBitmap(mActivity, mHandler, mCacheIndex, exttype, scale, bm);
@@ -5831,8 +5907,16 @@ public class ImageManager extends InputStream implements Runnable {
 				return null;
 			}
 			if (scale != 1) {
+				if (scale <= 0) {
+					Logcat.e(logLevel, "Invalid scale: " + scale);
+					return null;
+				}
 				int Outwidth = width / scale;
 				int Outheight = height / scale;
+				if (Outwidth <= 0 || Outheight <= 0) {
+					Logcat.e(logLevel, "Invalid scaled size: " + Outwidth + "x" + Outheight);
+					return null;
+				}
 				Logcat.d(logLevel, "Bitmap.createScaledBitmap start. width=" + Outwidth + ", height=" + Outheight);
 				bm = Bitmap.createScaledBitmap(bm, Outwidth, Outheight, true);
 				if (bm == null) {
@@ -6049,11 +6133,14 @@ public class ImageManager extends InputStream implements Runnable {
 					}
 					// キャッシュファイルから直接ストリームを作成
 					try (InputStream fileStream = new FileInputStream(cacheFile);
-						InputStream inputStream = new BufferedInputStream(fileStream);
+						BufferedInputStream inputStream = new BufferedInputStream(fileStream, 16384);
 						ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
 						byte[] buffer = new byte[16384];
 						int len;
 						while ((len = inputStream.read(buffer)) != -1) {
+							if (!mRunningFlag) {
+								return null;
+							}
 							baos.write(buffer, 0, len);
 						}
 						result = baos.toByteArray();
@@ -6228,7 +6315,7 @@ public class ImageManager extends InputStream implements Runnable {
 
 		LoadImageList(0, 0, 0, 0, 0);
 
-		if (mFileList != null || mFileList.length != 0) {
+		if (mFileList != null && mFileList.length > 0) {
 			Logcat.d(logLevel, "mFileList[0].name=" + mFileList[0].name);
 		}
 
@@ -6248,21 +6335,31 @@ public class ImageManager extends InputStream implements Runnable {
 			return null;
 		}
 
+		if (!isValidCacheIndex(page)) {
+			return null;
+		}
+
 		if (mFileList[page].width <= 0) {
 			SizeCheckImage(page);
 		}
 		Logcat.d(logLevel, "開始します. page=" + page + ", mFileList[page].width=" + mFileList[page].width + ", mFileList[page].height=" + mFileList[page].height);
 
-		int sampleSize = 1;
-		if (width != 0 && height != 0) {
-			sampleSize = DEF.calcThumbnailScale(mFileList[page].width, mFileList[page].height, width, height);
+		if (mFileList[page].width <= 0 || mFileList[page].height <= 0) {
+			return null;
 		}
-		else {
-			sampleSize = 1;
+		int sampleSize = 1;
+		if (width > 0 && height > 0) {
+			sampleSize = DEF.calcThumbnailScale(mFileList[page].width, mFileList[page].height, width, height);
 		}
 		Logcat.d(logLevel, "LoadThumbnailMain を開始します. page=" + page + ", sampleSize=" + sampleSize);
 		Bitmap bm = LoadThumbnailMain(page, sampleSize);
-		Logcat.d(logLevel, "LoadThumbnailMain を終了します. page=" + page + ", bm.getWidth()=" + bm.getWidth() + ", bm.getHeight()=" + bm.getHeight());
+		if (bm != null) {
+			Logcat.d(logLevel, "LoadThumbnailMain を終了します. page=" + page
+					+ ", bm.getWidth()=" + bm.getWidth() + ", bm.getHeight()=" + bm.getHeight());
+		}
+		else {
+			Logcat.w(logLevel, "LoadThumbnailMain が null を返しました. page=" + page);
+		}
 
 		Logcat.d(logLevel, "終了します.");
 		return bm;
@@ -6431,53 +6528,59 @@ public class ImageManager extends InputStream implements Runnable {
 	}
 
 	private ImageData LoadPdfImageData(int page, PdfRenderer mPdfRenderer) {
+		if (!isValidCacheIndex(page) || mPdfRenderer == null) {
+			return null;
+		}
 		int logLevel = Logcat.LOG_LEVEL_WARN;
-		int ret = 0;
-		ImageData id = null;
 		//ページ番号を指定してPdfRenderer.Pageインスタンスを取得する。
 		PdfRenderer.Page pdfPage = mPdfRenderer.openPage(page);
-		int pdfWidth = pdfPage.getWidth();
-		int pdfHeight = pdfPage.getHeight();
-		int targetWidth = mFileList[page].o_width;
-		int targetHeight = mFileList[page].o_height;
-		//PdfRenderer.Pageの情報を使って空の描画用Bitmapインスタンスを作成する。
-		Logcat.d(logLevel, "BitmapSize pdfPage.getWidth()=" + pdfWidth + ", pdfPage.getHeight()=" + pdfHeight + ", " + mFileList[page].name);
-		Logcat.d(logLevel, "BitmapSize mFileList[page].width=" + targetWidth + ", mFileList[page].height =" + targetHeight + ", " + mFileList[page].name);
-		// 指定サイズでBitmapを作成
-		Bitmap bm = Bitmap.createBitmap(targetWidth, targetHeight, Config.ARGB_8888);
-		// PDFをレンダリングする前にBitmapを白く塗る。
-		Canvas canvas = new Canvas(bm);
-		canvas.drawColor(Color.WHITE);
-		// pdfPageのサイズからtargetWidth/HeightにフィットさせるMatrix(変形行列)を計算
-		Matrix matrix = new Matrix();
-		float scaleX = (float) targetWidth / pdfWidth;
-		float scaleY = (float) targetHeight / pdfHeight;
-		// スケールを合わせる
-		matrix.postScale(scaleX, scaleY);
-		// Matrixを指定してレンダリング
-		pdfPage.render(bm, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-		//PdfRenderer.Pageを閉じる、この処理を忘れると次回読み込む時に例外が発生する。
-		pdfPage.close();
-		if (bm != null) {
+		Bitmap bm = null;
+		try {
+			int pdfWidth = pdfPage.getWidth();
+			int pdfHeight = pdfPage.getHeight();
+			int targetWidth = mFileList[page].o_width;
+			int targetHeight = mFileList[page].o_height;
+			if (pdfWidth <= 0 || pdfHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
+				Logcat.e(logLevel, "Invalid PDF page or target size.");
+				return null;
+			}
+			//PdfRenderer.Pageの情報を使って空の描画用Bitmapインスタンスを作成する。
+			Logcat.d(logLevel, "BitmapSize pdfPage.getWidth()=" + pdfWidth + ", pdfPage.getHeight()=" + pdfHeight + ", " + mFileList[page].name);
+			Logcat.d(logLevel, "BitmapSize mFileList[page].width=" + targetWidth + ", mFileList[page].height =" + targetHeight + ", " + mFileList[page].name);
+			// 指定サイズでBitmapを作成
+			bm = Bitmap.createBitmap(targetWidth, targetHeight, Config.ARGB_8888);
+			// PDFをレンダリングする前にBitmapを白く塗る。
+			Canvas canvas = new Canvas(bm);
+			canvas.drawColor(Color.WHITE);
+			// pdfPageのサイズからtargetWidth/HeightにフィットさせるMatrix(変形行列)を計算
+			Matrix matrix = new Matrix();
+			float scaleX = (float) targetWidth / pdfWidth;
+			float scaleY = (float) targetHeight / pdfHeight;
+			// スケールを合わせる
+			matrix.postScale(scaleX, scaleY);
+			// Matrixを指定してレンダリング
+			pdfPage.render(bm, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
 			Logcat.d(logLevel, "BitmapFactory decode succeed. " + mFileList[page].name);
-			ret = CallImgLibrary.ImageSetPage(mActivity, mHandler, mCacheIndex, page, 0);
+			int ret = CallImgLibrary.ImageSetPage(mActivity, mHandler, mCacheIndex, page, 0);
 			if (ret < 0) {
 				Logcat.e(logLevel, "CallImgLibrary.ImageSetPage failed. return=" + ret + ", " + mFileList[page].name);
 				return null;
 			}
-			if (mFileList[page].scale != 1) {
+			if (mFileList[page].scale > 1) {
 				int Outwidth = mFileList[page].width / mFileList[page].scale;
 				int Outheight = mFileList[page].height / mFileList[page].scale;
 				Logcat.d(logLevel, "Bitmap.createScaledBitmap start. width=" + Outwidth + ", height=" + Outheight);
-				Bitmap scaledBm = Bitmap.createScaledBitmap(bm, Outwidth, Outheight, true);
-				if (scaledBm == null) {
-					Logcat.e(logLevel, "Bitmap.createScaledBitmap failed.");
-					return null;
-				}
-				if (scaledBm != bm) {
-					// リサイズにより新しいBitmapが生成された場合は古い方を解放
-					bm.recycle(); 
-					bm = scaledBm;
+				if (Outwidth > 0 && Outheight > 0) {
+					Bitmap scaledBm = Bitmap.createScaledBitmap(bm, Outwidth, Outheight, true);
+					if (scaledBm == null) {
+						Logcat.e(logLevel, "Bitmap.createScaledBitmap failed.");
+						return null;
+					}
+					if (scaledBm != bm) {
+						// リサイズにより新しいBitmapが生成された場合は古い方を解放
+						bm.recycle(); 
+						bm = scaledBm;
+					}
 				}
 			}
 
@@ -6488,16 +6591,22 @@ public class ImageManager extends InputStream implements Runnable {
 				return null;
 			}
 			Logcat.d(logLevel, "CallImgLibrary.ImageSetBitmap succeed. " + mFileList[page].name);
-			bm.recycle();
 			// 読み込み成功
 			mMemCacheFlag[page].fSource = true;
-			id = new ImageData();
+			ImageData id = new ImageData();
 			id.Page = page;
 			id.Width = mFileList[page].width;
 			id.Height = mFileList[page].height;
+			return id;
+		}
+		finally {
+			if (bm != null && !bm.isRecycled()) {
+				bm.recycle();
+			}
+			//PdfRenderer.Pageを閉じる、この処理を忘れると次回読み込む時に例外が発生する。
+			pdfPage.close();
 		}
 
-		return id;
 	}
 
 	// ビュワー表示用の画像読込
@@ -6668,13 +6777,20 @@ public class ImageManager extends InputStream implements Runnable {
 	}
 
 	private boolean isAnimatedFromHeader(byte[] data, int length) {
-		if (length < 12) return false;
+		if (data == null || length < 12) {
+			return false;
+		}
+		int safeLen = Math.min(length, data.length);
+		if (safeLen < 12) {
+			return false;
+		}
 		// GIF判定:先頭が"GIF89a"かどうか
 		if (data[0] == 'G' && data[1] == 'I' && data[2] == 'F') {
 			return true; 
 		}
 		// WebP判定:"RIFF"かつ"WEBP"を含み"ANIM"チャンクがあるか
-		String headerStr = new String(data, 0, Math.min(length, 100));
+		int headerStrLen = Math.min(safeLen, 100);
+		String headerStr = new String(data, 0, headerStrLen, StandardCharsets.ISO_8859_1);
 		if (headerStr.startsWith("RIFF") && headerStr.contains("WEBP")) {
 			// "ANIM"チャンクをバイナリ走査
 			for (int i = 0; i < length - 4; i++) {
@@ -7115,13 +7231,13 @@ public class ImageManager extends InputStream implements Runnable {
 			// 余白カットありで縦横比を維持の場合
 
 			if (page2 != -1) {
-				if (mScrFitDual) {
+				if (mScrFitDual && src_y[0] > 0 && src_y[1] > 0) {
 					// 高さを揃える場合
 					// 上下のカット率を少ないほうに合わせる
 					if (top[0] * 1000 / src_y[0] > top[1] * 1000 / src_y[1]) {
 						top[0] = top[1] * src_y[0] / src_y[1];
 					} else {
-						top[1] = top[0] * src_y[1] / src_y[1];
+						top[1] = top[0] * src_y[1] / src_y[0];
 					}
 					if (bottom[0] * 1000 / src_y[0] > bottom[1] * 1000 / src_y[1]) {
 						bottom[0] = bottom[1] * src_y[0] / src_y[1];
@@ -7667,35 +7783,49 @@ public class ImageManager extends InputStream implements Runnable {
 					if (mFileType == FileData.FILETYPE_PDF) {
 						Logcat.d(logLevel, "PDFファイルを開きます.");
 						//ページ番号を指定してPdfRenderer.Pageインスタンスを取得する。
-						PdfRenderer.Page pdfPage = mPdfRenderer.openPage(page);
-						// 端末の画面DPIから適切なスケール倍率を計算(72dpi基準)
-						float densityDpi = mActivity.getResources().getDisplayMetrics().densityDpi;
-						float scale = densityDpi / 72f;
-						// 画面解像度に合わせたピクセルサイズを算出
-						int Outwidth = (int) (pdfPage.getWidth() * scale);
-						int Outheight = (int) (pdfPage.getHeight() * scale);
-						Logcat.d(logLevel, "PDF Render Target Size: width=" + Outwidth + ", height=" + Outheight);
-						// 計算した解像度で空のBitmapインスタンスを作成
-						Bitmap bm = Bitmap.createBitmap(Outwidth, Outheight, Config.ARGB_8888);
-						// PDFをレンダリングする前にBitmapを白く塗る。
-						Canvas canvas = new Canvas(bm);
-						canvas.drawColor(Color.WHITE);
-						// PDFのPointサイズをBitmapのPixelサイズに拡大縮小するMatrixを設定
-						Matrix matrix = new Matrix();
-						matrix.postScale(scale, scale);
-						// Matrixを指定してレンダリング
-						pdfPage.render(bm, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-						//PdfRenderer.Pageを閉じる、この処理を忘れると次回読み込む時に例外が発生する。
-						pdfPage.close();
-						if (bm == null) {
-							Logcat.e(logLevel, "PDFファイルのレンダリングに失敗しました.");
+						if (mPdfRenderer == null || mActivity == null) {
 							return null;
 						}
-						else {
+						PdfRenderer.Page pdfPage = mPdfRenderer.openPage(page);
+						Bitmap bm = null;
+						try {
+							// 端末の画面DPIから適切なスケール倍率を計算(72dpi基準)
+							float densityDpi = mActivity.getResources().getDisplayMetrics().densityDpi;
+							float scale = densityDpi / 72f;
+							// 画面解像度に合わせたピクセルサイズを算出
+							int Outwidth = (int) (pdfPage.getWidth() * scale);
+							int Outheight = (int) (pdfPage.getHeight() * scale);
+							Logcat.d(logLevel, "PDF Render Target Size: width=" + Outwidth + ", height=" + Outheight);
+							if (Outwidth <= 0 || Outheight <= 0) {
+								Logcat.e(logLevel, "Invalid PDF render size: " + Outwidth + "x" + Outheight);
+								return null;
+							}
+							// 計算した解像度で空のBitmapインスタンスを作成
+							bm = Bitmap.createBitmap(Outwidth, Outheight, Config.ARGB_8888);
+							// PDFをレンダリングする前にBitmapを白く塗る。
+							Canvas canvas = new Canvas(bm);
+							canvas.drawColor(Color.WHITE);
+							// PDFのPointサイズをBitmapのPixelサイズに拡大縮小するMatrixを設定
+							Matrix matrix = new Matrix();
+							matrix.postScale(scale, scale);
+							// Matrixを指定してレンダリング
+							pdfPage.render(bm, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+							//PdfRenderer.Pageを閉じる、この処理を忘れると次回読み込む時に例外が発生する。
 							Logcat.d(logLevel, "PDFファイルのレンダリングに成功しました.");
 							Logcat.d(logLevel, "JPG形式で保存します.");
 							// jpegで保存
 							bm.compress(Bitmap.CompressFormat.JPEG, 100, os);
+						}
+						finally {
+							if (bm == null) {
+								Logcat.e(logLevel, "PDFファイルのレンダリングに失敗しました.");
+							}
+							else {
+								if (bm != null && !bm.isRecycled()) {
+									bm.recycle();
+								}
+							}
+							pdfPage.close();
 						}
 					}
 					else if (mFileType == FILETYPE_ZIP && mSkipSevenZip) {
@@ -7718,8 +7848,15 @@ public class ImageManager extends InputStream implements Runnable {
 							long nowTime = System.currentTimeMillis();
 							if (nowTime - mStartTime > (mMsgCount + 1) * 200) {
 								mMsgCount++;
-								int prog = (int) ((long) readsum * 100 / mDataSize);
-								int rate = (int) ((long) readsum * 10 / (nowTime - mStartTime));
+								int prog = 0;
+								if (mDataSize > 0) {
+									prog = (int) ((long) readsum * 100 / mDataSize);
+								}
+								long elapsedMs = nowTime - mStartTime;
+								int rate = 0;
+								if (elapsedMs > 0) {
+									rate = (int) ((long) readsum * 10L / elapsedMs);
+								}
 								sendHandler(DEF.HMSG_LOADING, prog << 24, rate, null);
 							}
 						}
@@ -7842,19 +7979,31 @@ public class ImageManager extends InputStream implements Runnable {
 
 		@Override
 		public int read(byte[] buf, int off, int len) throws IOException {
-			int size = len;
+			if (buf == null) {
+				throw new NullPointerException("buf is null");
+			}
+			if (off < 0 || len < 0 || off > buf.length - len) {
+				throw new IndexOutOfBoundsException("off=" + off + ", len=" + len + ", buf.length=" + buf.length);
+			}
+			if (len == 0) {
+				return 0;
+			}
+			if (mInputStream == null) {
+				return -1;
+			}
+			int remaining = len;
 			int total = 0;
 			int ret = 0;
-			while (size > 0) {
-				ret = mInputStream.read(buf, off + total, size);
+			while (remaining > 0) {
 				if (!mRunningFlag) {
 					return DEF.RETURN_CODE_TERMINATED;
 				}
+				ret = mInputStream.read(buf, off + total, remaining);
 				if (ret <= 0) {
 					break;
 				}
 				total += ret;
-				size -= ret;
+				remaining -= ret;
 			}
 			if (total == 0 && ret < 0) {
 				return -1;
