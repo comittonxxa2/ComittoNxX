@@ -418,6 +418,13 @@
             android:key="ImageDownloadFormat"
             android:summary="dummy"
             android:title="File format when saving images" />
+        <src.comitton.config.seekbar.ImageDialogStartSeekbar
+            android:dialogMessage="Grace period (seconds)"
+            android:dialogTitle="The grace period before the page-loading dialog appears"
+            android:key="ImageDialogStartTime"
+            android:negativeButtonText="@null"
+            android:summary="dummy"
+            android:title="The grace period before the page-loading dialog appears" />
     </src.comitton.config.ButtonPreferenceCategory>
     <PreferenceCategory android:title="Help" >
         <PreferenceScreen
