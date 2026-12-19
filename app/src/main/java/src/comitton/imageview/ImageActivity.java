@@ -16,6 +16,7 @@ import src.comitton.common.Logcat;
 import src.comitton.config.SetFileColorActivity;
 import src.comitton.cropimageview.CropImageActivity;
 import src.comitton.dialog.CustomNoneProgressDialog;
+import src.comitton.dialog.DelayedProgressHelper;
 import src.comitton.dialog.FloatingIconDialog;
 import src.comitton.dialog.FloatingIconDialog.FloatingIconListenerInterface;
 import src.comitton.dialog.ToolbarDialog;
@@ -777,6 +778,8 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 	private static OrientationEventListener orientationEventListener = null;
 	private static int deviceOrientation = -1;
 	private String[] mCurrentTooltipLabels;
+	private DelayedProgressHelper mProgressHelper;
+	private int mImageDialogStartTime;
 
 	private static void RotateMain(AppCompatActivity activity, int orientation, int viewrota) {
 		if (orientation == OrientationEventListener.ORIENTATION_UNKNOWN) {
@@ -1109,13 +1112,13 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 
 		// ページ読み込みダイアログの表示を準備
 		res = mActivity.getResources();
-		mProgressDialog = new CustomProgressDialog(res.getString(R.string.loadpage), res.getString(R.string.loadingfilelist),true, mHandler, mProgressbarMode);
+		CustomProgressDialog dialog = new CustomProgressDialog(res.getString(R.string.loadpage), res.getString(R.string.loadingfilelist), true, mHandler, mProgressbarMode);
+		mProgressHelper = new DelayedProgressHelper(dialog, mImageDialogStartTime * 100);
+		mProgressHelper.setProgress(0, 0, 0);
 
 		supportFragmentManager = mActivity.getSupportFragmentManager();
 		// ダイアログの表示
-		mProgressDialog.show(supportFragmentManager, TAG);
-		// プログレスバーをリセット
-		mProgressDialog.setProgress(0, 0, 0);
+		mProgressHelper.start(supportFragmentManager, TAG);
 		// 自分のIDからViewのIDを取得する
 		View contentView = findViewById(android.R.id.content);
 		ViewGroup rootView = (ViewGroup)contentView.getRootView();
@@ -1291,6 +1294,10 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 		super.onDestroy();
 		int logLevel = Logcat.LOG_LEVEL_WARN;
 		Logcat.i(logLevel, "開始します.");
+		if (mProgressHelper != null) {
+			mProgressHelper.finish();
+			mProgressHelper = null;
+		}
 		cleanupHandler();
 		if (mHandler != null) {
 			mHandler.removeCallbacksAndMessages(null);
@@ -1870,41 +1877,19 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 				mInformation.showRecentRelease();
 				return true;
 
+			case DEF.HMSG_PROGRESS_IMAGE_START:
 			case DEF.HMSG_PROGRESS_IMAGE:
 				// 読込中の表示
 				synchronized (this) {
-					if (!isFinishing() && mProgressDialog != null) {
+					if (!isFinishing() && mProgressHelper != null) {
 						// ページ読み込み中
 						Bundle bundle = msg.getData();
 						long arg3 = bundle.getLong("arg3");
 						long arg4 = bundle.getLong("arg4");
-						mProgressDialog.setProgress(msg.arg1, arg3, arg4);
+						mProgressHelper.setProgress(msg.arg1, arg3, arg4);
 					}
 				}
 				return true;
-
-			case DEF.HMSG_PROGRESS_IMAGE_START:
-				// 読込中の表示
-				synchronized (this) {
-					if (mProgressDialog == null) {
-						Resources res = getResources();
-						mProgressDialog = new CustomProgressDialog(res.getString(R.string.expandcompTitle), res.getString(R.string.expandingcompTitle),true, mHandler, mProgressbarMode);
-						supportFragmentManager = mActivity.getSupportFragmentManager();
-						try {
-							// ダイアログの表示
-							mProgressDialog.show(supportFragmentManager, TAG);
-						}
-						catch (Exception ex) {
-						}
-					}
-					// ページ読み込み中
-					Bundle bundle = msg.getData();
-					long arg3 = bundle.getLong("arg3");
-					long arg4 = bundle.getLong("arg4");
-					mProgressDialog.setProgress(msg.arg1, arg3, arg4);
-				}
-				return true;
-
 			case DEF.HMSG_EPUB_PARSE:
 			case DEF.HMSG_HTML_PARSE:
 				// 読込中の表示
@@ -2283,24 +2268,20 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 				return true;
 
 			case DEF.HMSG_PROGRESS_IMAGE_END:
-				if (mProgressDialog != null) {
-					mProgressDialog.dismissAllowingStateLoss();
-					mProgressDialog = null;
+				synchronized (this) {
+					if (mProgressHelper != null) {
+						mProgressHelper.finish();
+						mProgressHelper = null;
+					}
 				}
 				return true;
 
 			case DEF.HMSG_READ_END:
 				// 読込中の表示
-				if (!isFinishing() && mProgressDialog != null) {
-					try {
-						mProgressDialog.dismissAllowingStateLoss();
-						mProgressDialog = null;
-					}
-					catch (Exception ex) {
-						// 読み込み中の表示終了時にエラーが発生した場合
-						if (mImageMgr != null) {
-							mImageMgr.setBreakTrigger();
-						}
+				synchronized (this) {
+					if (mProgressHelper != null) {
+						mProgressHelper.finish();
+						mProgressHelper = null;
 					}
 				}
 				mListLoading = false;
@@ -3772,6 +3753,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 									long term = mTouchPointTime[2] - mTouchPointTime[i - 1];
 									// Logcat.d(logLevel, "i=" + i + ", sx=" + sx +
 									// ", sy=" + sy + ", term=" + term);
+									Logcat.v(1, "mMomentMode=" + mMomentMode);
 									mImageView.momentiumStart(x, y, mScroll, sx, sy, (int) term, mMomentMode);
 								}
 							}
@@ -5639,8 +5621,11 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 					}
 				}
 				catch (Exception e) {
+					// 毎回必ずエラーが出るのでコメントアウトにした
+					/*
 					Logcat.e(logLevel, "ループ2でエラーが発生しました.", e);
 					Logcat.e(logLevel, "COMMAND_INDEX[" + i + "]=" + COMMAND_INDEX[i]);
+					*/
 				}
 			}
 			Logcat.d(logLevel, "終了します.");
@@ -7382,6 +7367,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			mNavigationAreaRange = (int)(getResources().getDisplayMetrics().density * SetImageTextDetailActivity.getNavigationArea(sharedPreferences));
 			mCornerTouchLimitEnable = SetImageActivity.getCornerTouchLimitEnable(sharedPreferences);
 			mCornerTouchHLimit = SetImageActivity.getCornerTouchHLimit(sharedPreferences);
+			mImageDialogStartTime = SetImageActivity.getImageDialogStart(sharedPreferences);
 		}
 		catch (Exception e) {
 			Logcat.e(logLevel, "error.");
@@ -7962,10 +7948,11 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 					return;
 				}
 				boolean isTimeout = (System.currentTimeMillis() - startTime) >= TIMEOUT_MS;
-				if (!mImageMgr.checkCacheSleep()) {
-					// バックグラウンドでのキャッシュ読み込み停止
-					mImageMgr.setCacheSleep(true);
-				}
+				// バックグラウンドでのキャッシュ読み込み停止
+				// キャッシュ登録ループを即座に止める要求を出す
+				mImageMgr.stopCacheRegistrationNow();
+				// 短い上限時間だけ終了を待つ
+				mImageMgr.awaitCacheThreadStop(300L);
         		if (mImageMgr.checkTerminate() || isTimeout || !mImageMgr.getRunningFlag()) {
 					if (isTimeout) {
 						Toast.makeText(mActivity, R.string.timeout, Toast.LENGTH_SHORT).show();

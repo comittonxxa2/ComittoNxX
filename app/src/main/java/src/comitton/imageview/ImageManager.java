@@ -373,6 +373,9 @@ public class ImageManager extends InputStream implements Runnable {
 	private boolean mSaveArchivePassword;
 	private static final Object extractionLock = new Object();
 	private static volatile boolean isExtractingNow = false;
+	private volatile boolean mCacheForceStop = false;
+	private volatile Thread mCacheThread;
+	private final Object mStateLock = new Object();
 
 	@SuppressLint("SuspiciousIndentation")
     public ImageManager(AppCompatActivity activity, String path, String cmpfile, String user, String pass, int sort, Handler handler, boolean hidden, int openmode, int maxthread) {
@@ -3517,6 +3520,40 @@ public class ImageManager extends InputStream implements Runnable {
 		}
 	}
 
+	// キャッシュ登録ループを即座に止める要求を出す
+	public void stopCacheRegistrationNow() {
+		mCacheForceStop = true;
+		mCacheBreak = true;
+		mCacheSleep = false;
+
+		synchronized (mStateLock) {
+			mRunningFlag = false;
+			mStateLock.notifyAll();
+		}
+
+		Thread t = mCacheThread;
+		if (t != null && t != Thread.currentThread()) {
+			t.interrupt();
+		}
+	}
+	// 短い上限時間だけ終了を待つ
+	public void awaitCacheThreadStop(long timeoutMs) {
+		Thread t = mCacheThread;
+		if (t == null || t == Thread.currentThread() || !t.isAlive()) {
+			return;
+		}
+		try {
+			t.join(Math.max(1L, timeoutMs));
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+	}
+	// 強制停止すべきかどうかの共通判定
+	private boolean isCacheForceStopped() {
+		return mCacheForceStop || !mRunningFlag || mCloseFlag || Thread.currentThread().isInterrupted();
+	}
+
 	public void run() {
 		int logLevel = Logcat.LOG_LEVEL_WARN;
 		Logcat.d(logLevel, "開始します.");
@@ -3538,7 +3575,7 @@ public class ImageManager extends InputStream implements Runnable {
 		double mThreshold = (10 - mMemCacheThreshold) * 0.1;
 
 		// キャッシュ読込
-		while (mRunningFlag && !isError) {
+		while (!isCacheForceStopped() && !isError) {
 
 			// 処理中断フラグ
 			boolean fContinue = false;
@@ -3549,10 +3586,14 @@ public class ImageManager extends InputStream implements Runnable {
 					Thread.sleep(sleepTimer);
 				}
 				catch (InterruptedException e) {
-
+					Thread.currentThread().interrupt();
 				}
 			}
 			sleepTimer = 50;
+
+			if (isCacheForceStopped()) {
+				break;
+			}
 
 			boolean fMemCacheWrite = false;
 			int page = -1;
@@ -3568,7 +3609,10 @@ public class ImageManager extends InputStream implements Runnable {
 					Thread.sleep(300);
 				}
 				catch (InterruptedException e) {
-
+					Thread.currentThread().interrupt();
+				}
+				if (isCacheForceStopped()) {
+					break;
 				}
 				if (mCacheSleep) {
 					mCacheSleepOn = true;
@@ -3577,22 +3621,14 @@ public class ImageManager extends InputStream implements Runnable {
 			}
 
 			synchronized (mLock) {
-				if (mCloseFlag) {
+				if (isCacheForceStopped()) {
 					break;
 				}
-				if (fMemCacheExec) {
+				if (fMemCacheExec && mMemPriority != null && mFileList != null) {
 					int iPrio;
 					for (iPrio = 1; iPrio < mMemPriority.length && page == -1; iPrio++) {
-						if (mCloseFlag) {
-							break;
-						}
-						if (mCacheBreak) {
+						if (isCacheForceStopped() || mCacheBreak) {
 							// キャッシュ処理中断
-							break;
-						}
-
-						if (!fMemCacheExec) {
-							// メモリキャッシュ不可ならそれ以上しない
 							break;
 						}
 
@@ -3613,6 +3649,9 @@ public class ImageManager extends InputStream implements Runnable {
 								break;
 							}
 						}
+						if (isCacheForceStopped() || mCacheBreak) {
+							break;
+						}
 
 						if (0 <= chkPage && chkPage < mFileList.length) {
 							if (mFileList[chkPage].width <= 0) {
@@ -3627,6 +3666,9 @@ public class ImageManager extends InputStream implements Runnable {
 									// キャッシュ処理中断
 									break;
 								}
+							}
+							if (isCacheForceStopped() || mCacheBreak) {
+								break;
 							}
 
 							// 範囲内の時だけチェック
@@ -3744,6 +3786,10 @@ public class ImageManager extends InputStream implements Runnable {
 													// スケール失敗
 													fMemCacheExec = false;
 												}
+												if (isCacheForceStopped()) {
+													fMemCacheExec = false;
+													break;
+												}
 											}
 										}
 										else if (page1 != -1 && page2 != -1) {
@@ -3761,6 +3807,10 @@ public class ImageManager extends InputStream implements Runnable {
 													// スケール失敗
 													fMemCacheExec = false;
 												}
+												if (isCacheForceStopped()) {
+													fMemCacheExec = false;
+													break;
+												}
 											}
 										}
 									}
@@ -3774,6 +3824,10 @@ public class ImageManager extends InputStream implements Runnable {
 													// スケール失敗
 													fMemCacheExec = false;
 												}
+												if (isCacheForceStopped()) {
+													fMemCacheExec = false;
+													break;
+												}
 												// スケールしたら結果によらずこれ以上探さない
 												fContinue = true;
 											}
@@ -3785,6 +3839,10 @@ public class ImageManager extends InputStream implements Runnable {
 													if (!ImageScaling(chkPage, -1, ImageData.HALF_RIGHT, ImageData.HALF_NONE, null, null)) {
 														// スケール失敗
 														fMemCacheExec = false;
+													}
+													if (isCacheForceStopped()) {
+														fMemCacheExec = false;
+														break;
 													}
 													// スケールしたら結果によらずこれ以上探さない
 													fContinue = true;
@@ -3801,6 +3859,10 @@ public class ImageManager extends InputStream implements Runnable {
 												if (!ImageScaling(chkPage, -1, ImageData.HALF_NONE, ImageData.HALF_NONE, null, null)) {
 													// スケール失敗
 													fMemCacheExec = false;
+												}
+												if (isCacheForceStopped()) {
+													fMemCacheExec = false;
+													break;
 												}
 												// スケールしたら結果によらずこれ以上探さない
 												fContinue = true;
@@ -3823,13 +3885,11 @@ public class ImageManager extends InputStream implements Runnable {
 					}
 //					Logcat.d(logLevel, "----  End  ----");
 				}
-				if (fContinue) {
-					// スケール作成した
-					continue;
+				if (isCacheForceStopped()) {
+					break;
 				}
-
-				if (mCacheBreak) {
-					// キャッシュ処理中断
+				if (fContinue || mCacheBreak) {
+					// スケール作成した
 					continue;
 				}
 
@@ -3843,10 +3903,7 @@ public class ImageManager extends InputStream implements Runnable {
 					page = -1;
 
 					for (range = 0; range < CACHE_RANGE; range++) {
-						if (mCloseFlag) {
-							break;
-						}
-						if (mCacheBreak) {
+						if (isCacheForceStopped() || mCacheBreak) {
 							// キャッシュ処理中断
 							break;
 						}
@@ -3896,6 +3953,9 @@ public class ImageManager extends InputStream implements Runnable {
 							}
 						}
 					}
+					if (isCacheForceStopped()) {
+						break;
+					}
 					if (mCacheBreak) {
 						// キャッシュ処理中断
 						continue;
@@ -3907,7 +3967,7 @@ public class ImageManager extends InputStream implements Runnable {
 					}
 				}
 				if (page != -1) {
-					if (!mRunningFlag) {
+					if (isCacheForceStopped()) {
 						// closeされた場合
 						break;
 					}
@@ -3950,18 +4010,20 @@ public class ImageManager extends InputStream implements Runnable {
 							}
 						}
 
-						try {
-							ImageData id = LoadImage(page, false);
-							if (id == null) {
-								// 読み込み失敗ならメモリキャッシュを継続しない
-								fMemCacheExec = false;
+						if (!isCacheForceStopped()) {
+							try {
+								ImageData id = LoadImage(page, false);
+								if (id == null) {
+									// 読み込み失敗ならメモリキャッシュを継続しない
+									fMemCacheExec = false;
+								}
 							}
-						}
-						catch (IOException e) {
-							Logcat.e(logLevel, "run: LoadImageに失敗しました.", e);
-						}
+							catch (IOException e) {
+								Logcat.e(logLevel, "run: LoadImageに失敗しました.", e);
+							}
 //							mThreadLoading = true;
 //							Logcat.d(logLevel, "---- Start ----");n
+						}
 
 					}
 					else {
@@ -3997,17 +4059,8 @@ public class ImageManager extends InputStream implements Runnable {
 						}
 
 						//
-						while (mRunningFlag) {
+						while (!isCacheForceStopped()) {
 							if (mCloseFlag) {
-								break;
-							}
-							// Logcat.d(logLevel, "---- Start ----");
-							if (!mRunningFlag) {
-								// closeされた場合
-								break;
-							}
-							if (mCacheBreak) {
-								// メインスレッドでビットマップの読込処理が入った
 								break;
 							}
 							try {
@@ -4048,7 +4101,7 @@ public class ImageManager extends InputStream implements Runnable {
 	}
 
 	public boolean checkTerminate() {
-		return mCacheSleepOn;
+		return mTerminate;
 	}
 	public boolean checkCacheSleep() {
 		return mCacheSleep;
