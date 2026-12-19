@@ -416,6 +416,13 @@
             android:key="ImageDownloadFormat"
             android:summary="dummy"
             android:title="画像の保存時のファイル形式" />
+        <src.comitton.config.seekbar.ImageDialogStartSeekbar
+            android:dialogMessage="猶予時間(秒)"
+            android:dialogTitle="ページの読み込みのダイアログが表示されるまでの猶予時間"
+            android:key="ImageDialogStartTime"
+            android:negativeButtonText="@null"
+            android:summary="dummy"
+            android:title="ページの読み込みのダイアログが表示されるまでの猶予時間" />
     </src.comitton.config.ButtonPreferenceCategory>
     <PreferenceCategory android:title="ヘルプ" >
         <PreferenceScreen
