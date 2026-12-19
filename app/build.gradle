@@ -10,7 +10,7 @@ def applicationName = "ComittoNxX"
 def versionMajor = 2
 def versionMinor = 4
 def versionPatch = 10
-def revision = "CV"
+def revision = "CW"
 
 // アプリに署名するため以下のファイルを作成して signingConfig の設定を記述してください
 apply from:'../signingConfigs/release.gradle', to: android
@@ -223,7 +223,7 @@ dependencies {
     implementation 'com.github.albfernandez:juniversalchardet:2.5.2'
 
     implementation 'org.apache.commons:commons-compress:1.28.0'
-    implementation 'org.tukaani:xz:1.12' // これがないと7zのLZMA解凍でエラーになる
+    implementation 'org.tukaani:xz:1.13' // これがないと7zのLZMA解凍でエラーになる
 
     implementation 'com.sorrowblue.sevenzipjbinding:7-Zip-JBinding-4Android:16.02-2.4'
     implementation 'androidx.webkit:webkit:1.18.0'
