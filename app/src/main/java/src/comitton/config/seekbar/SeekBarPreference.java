@@ -106,7 +106,7 @@ public class SeekBarPreference extends DialogPreference implements SeekBar.OnSee
 			mSummary1 = mContext.getString(R.string.scrlSumm1);
 			mSummary2 = mContext.getString(R.string.scrlSumm2);
 		}
-		else if (mKey.equals(DEF.KEY_LONGTAP) || mKey.equals(DEF.KEY_MENULONGTAP) || mKey.equals(DEF.KEY_EFFECTTIME) || mKey.equals(DEF.KEY_AUTOPLAY)) {
+		else if (mKey.equals(DEF.KEY_LONGTAP) || mKey.equals(DEF.KEY_MENULONGTAP) || mKey.equals(DEF.KEY_EFFECTTIME) || mKey.equals(DEF.KEY_AUTOPLAY) || mKey.equals(DEF.KEY_IMAGEDIALOGSTARTTIME)) {
 			mSummary1 = mContext.getString(R.string.msecSumm1);
 			mSummary2 = "";
 		}
@@ -246,7 +246,7 @@ public class SeekBarPreference extends DialogPreference implements SeekBar.OnSee
 		else if (mKey.equals(DEF.KEY_LONGTAP)) {
 			strSummary = DEF.getMSecStr200(num, mSummary1);
 		}
-		else if (mKey.equals(DEF.KEY_MENULONGTAP)) {
+		else if (mKey.equals(DEF.KEY_MENULONGTAP) || mKey.equals(DEF.KEY_IMAGEDIALOGSTARTTIME)) {
 			strSummary = DEF.getMSecStr100(num, mSummary1);
 		}
 		else if (mKey.equals(DEF.KEY_EFFECTTIME)) {
