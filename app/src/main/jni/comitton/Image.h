@@ -158,7 +158,9 @@ int ScaleMemInit(int);
 int ScaleMemAlloc(int, int, int);
 
 int DrawScaleBitmap(int, int, int, int, int, int, int, int, int, int, int, void *, int, int, int, int, IMAGEDATA *, int, int, int, int);
+int DrawScaleBitmap565(int, int, int, int, int, int, int, int, int, int, int, void *, int, int, int, int, IMAGEDATA *, int, int, int, int);
 int DrawBitmap(int, int, int half, int x, int y, void *, int, int, int, IMAGEDATA *);
+int DrawBitmap565(int, int, int half, int x, int y, void *, int, int, int, IMAGEDATA *);
 
 int CreateScale(int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, jint*, jfloat*, jobject, JNIEnv*);
 

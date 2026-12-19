@@ -56,6 +56,61 @@ char gDitherX_2bit[4][4] = {{0, 0, 0, 0},
 char gDitherY_3bit[8] = {0, 2, 4, 6, 0, 2, 4, 6};
 char gDitherY_2bit[4] = {0, 2, 0, 2};
 
+template <typename Fn8888, typename Fn565>
+static jint DispatchBitmapDraw(
+    JNIEnv *env,
+    jobject bitmap,
+    const char *tag,
+    Fn8888 &&draw_8888,
+    Fn565 &&draw_565) {
+    if (bitmap == nullptr) {
+        LOGE("callImage: %s : bitmap is null.", tag);
+        return -3;
+    }
+
+    AndroidBitmapInfo info;
+    int ret = AndroidBitmap_getInfo(env, bitmap, &info);
+    if (ret < 0) {
+        LOGE("callImage: %s : AndroidBitmap_getInfo() failed ! error=%d", tag, ret);
+        return -3;
+    }
+
+    int bytes_per_pixel = 0;
+    if (info.format == ANDROID_BITMAP_FORMAT_RGBA_8888) {
+        bytes_per_pixel = 4;
+    } else if (info.format == ANDROID_BITMAP_FORMAT_RGB_565) {
+        bytes_per_pixel = 2;
+    } else {
+        LOGE("callImage: %s : unsupported format=%d", tag, info.format);
+        return -4;
+    }
+
+    if (info.width <= 0 || info.height <= 0 ||
+        info.stride < info.width * static_cast<uint32_t>(bytes_per_pixel)) {
+        LOGE("callImage: %s : invalid dimensions w=%u h=%u stride=%u bpp=%d",
+             tag, info.width, info.height, info.stride, bytes_per_pixel);
+        return -4;
+    }
+
+    void *canvas = nullptr;
+    ret = AndroidBitmap_lockPixels(env, bitmap, &canvas);
+    if (ret < 0 || canvas == nullptr) {
+        LOGE("callImage: %s : AndroidBitmap_lockPixels() failed ! error=%d", tag, ret);
+        return -5;
+    }
+
+    const int w = static_cast<int>(info.width);
+    const int h = static_cast<int>(info.height);
+    const int s = static_cast<int>(info.stride);
+
+    jint draw_ret = (info.format == ANDROID_BITMAP_FORMAT_RGBA_8888)
+        ? static_cast<jint>(draw_8888(canvas, w, h, s))
+        : static_cast<jint>(draw_565(canvas, w, h, s));
+
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return draw_ret;
+}
+
 extern "C" {
 // サムネイルの初期化
 JNIEXPORT jint JNICALL Java_src_comitton_jni_CallImgLibrary_ThumbnailInitialize (JNIEnv *env, jclass obj, jlong id, jint pagesize, jint pagenum, jint imagenum)
@@ -896,110 +951,76 @@ JNIEXPORT jint JNICALL Java_src_comitton_jni_CallImgLibrary_ImageScaleFree (JNIE
     return 0;
 }
 
-/*
- * Class:     src_comitton_stream_CallImgLibrary
- * Method:    ImageDraw
- * Signature: (IIILandroid/graphics/Bitmap;)V
- */
-JNIEXPORT jint JNICALL Java_src_comitton_jni_CallImgLibrary_ImageDraw (JNIEnv *env, jclass obj, jint index, jint page, jint half, jint x, jint y, jobject bitmap)
-{
-//#define DEBUG_ImageDraw
+JNIEXPORT jint JNICALL Java_src_comitton_jni_CallImgLibrary_ImageScaleDraw(
+    JNIEnv *env, jclass obj,
+    jint index, jint page, jint rotate,
+    jint s_x, jint s_y, jint s_cx, jint s_cy,
+    jint d_x, jint d_y, jint d_cx, jint d_cy,
+    jint psel, jobject bitmap,
+    jint cut_left, jint cut_right, jint cut_top, jint cut_bottom) {
+    (void)obj;
 
     if (index < 0 || MAX_BUFFER_INDEX <= index) {
         return ERROR_CODE_CACHE_INDEX_OUT_OF_RANGE;
     }
-
     if (!gIsInit[index]) {
         return ERROR_CODE_CACHE_NOT_INITIALIZED;
     }
-
     if (page < 0 || gTotalPages[index] <= page) {
-		LOGE("callImage: ImageDraw : Illegal Page.(%d)", page);
-		return -1;
-	}
+        LOGE("callImage: ImageScaleDraw : Illegal Page.(%d)", page);
+        return -1;
+    }
+    if (gImageData[index][page].UseFlag != 1) {
+        LOGE("callImage: ImageScaleDraw : no Scale Image.(%d)", page);
+        return -2;
+    }
 
-#ifdef DEBUG_ImageDraw
-	LOGD("callImage: ImageDraw : page=%d, half=%d, x=%d, y=%d / sflg=%d, ow=%d, oh=%d, sw=%d, sh=%d"
-			, page, half, x, y
-			, (int)gImageData[index][page].SclFlag[half]
-			, (int)gImageData[index][page].OrgWidth, (int)gImageData[index][page].OrgHeight
-			, (int)gImageData[index][page].SclWidth[half], (int)gImageData[index][page].SclHeight[half]);
-#endif
-
-	AndroidBitmapInfo	info;
-	int					ret;
-	void				*canvas;
-
-	if ((ret = AndroidBitmap_getInfo(env, bitmap, &info)) < 0) {
-		LOGE("callImage: ImageDraw : AndroidBitmap_getInfo() failed ! error=%d", ret);
-		return -2;
-	}
-
-	if ((ret = AndroidBitmap_lockPixels(env, bitmap, &canvas)) < 0) {
-		LOGE("callImage: ImageDraw : AndroidBitmap_lockPixels() failed ! error=%d", ret);
-		return -4;
-	}
-
-//	memset(canvas, 0, info.width * info.height * sizeof(uint16_t));
-	ret = DrawBitmap(index, page, half, x, y, canvas, info.width, info.height, info.stride, &gImageData[index][page]);
-
-	AndroidBitmap_unlockPixels(env, bitmap);
-#ifdef DEBUG_ImageDraw
-	LOGD("callImage: ImageDraw : end");
-#endif
-	return ret;
+    IMAGEDATA *pData = &gImageData[index][page];
+    return DispatchBitmapDraw(
+        env, bitmap, "ImageScaleDraw",
+        [=](void *canvas, int w, int h, int s) {
+            return DrawScaleBitmap(
+                index, page, rotate, s_x, s_y, s_cx, s_cy,
+                d_x, d_y, d_cx, d_cy, canvas, w, h, s,
+                psel, pData, cut_left, cut_right, cut_top, cut_bottom);
+        },
+        [=](void *canvas, int w, int h, int s) {
+            return DrawScaleBitmap565(
+                index, page, rotate, s_x, s_y, s_cx, s_cy,
+                d_x, d_y, d_cx, d_cy, canvas, w, h, s,
+                psel, pData, cut_left, cut_right, cut_top, cut_bottom);
+        });
 }
 
-/*
- * Class:     src_comitton_stream_CallImgLibrary
- * Method:    ImageScaleDraw
- * Signature: (IIILandroid/graphics/Bitmap;)V
- */
-JNIEXPORT jint JNICALL Java_src_comitton_jni_CallImgLibrary_ImageScaleDraw (JNIEnv *env, jclass obj, jint index, jint page, jint rotate, jint s_x, jint s_y, jint s_cx, jint s_cy, jint d_x, jint d_y, jint d_cx, jint d_cy, jint psel, jobject bitmap, jint cut_left, jint cut_right, jint cut_top, jint cut_bottom)
-{
+JNIEXPORT jint JNICALL Java_src_comitton_jni_CallImgLibrary_ImageDraw(
+    JNIEnv *env, jclass obj,
+    jint index, jint page, jint half, jint x, jint y, jobject bitmap) {
+    (void)obj;
 
     if (index < 0 || MAX_BUFFER_INDEX <= index) {
         return ERROR_CODE_CACHE_INDEX_OUT_OF_RANGE;
     }
-
     if (!gIsInit[index]) {
         return ERROR_CODE_CACHE_NOT_INITIALIZED;
     }
-
     if (page < 0 || gTotalPages[index] <= page) {
-		LOGE("callImage: ImageScaleDraw : Illegal Page.(%d)", page);
-		return -1;
-	}
-	if (gImageData[index][page].UseFlag != 1) {
-		LOGE("callImage: ImageScaleDraw : no Scale Image.(%d)", page);
-		return -2;
-	}
+        LOGE("callImage: ImageDraw : Illegal Page.(%d)", page);
+        return -1;
+    }
+    if (half < 0 || half >= 3) {
+        LOGE("callImage: ImageDraw : Illegal Half.(%d)", half);
+        return -1;
+    }
 
-//	LOGD("callImage: ImageScaleDraw : page=%d, x=%d, y=%d / sflg=%d, ow=%d, oh=%d, sw=%d, sh=%d"
-//			, page, x, y
-//			, gImageData[index][page].SclFlag
-//			, gImageData[index][page].OrgWidth, gImageData[index][page].OrgHeight
-//			, gImageData[index][page].SclWidth, gImageData[index][page].SclHeight);
-
-	AndroidBitmapInfo	info;
-	int					ret;
-	void				*canvas;
-
-	if ((ret = AndroidBitmap_getInfo(env, bitmap, &info)) < 0) {
-		LOGE("callImage: ImageScaleDraw : AndroidBitmap_getInfo() failed ! error=%d", ret);
-		return -3;
-	}
-
-	if ((ret = AndroidBitmap_lockPixels(env, bitmap, &canvas)) < 0) {
-		LOGE("callImage: ImageScaleDraw : AndroidBitmap_lockPixels() failed ! error=%d", ret);
-		return -5;
-	}
-
-//	memset(canvas, 0, info.width * info.height * sizeof(uint16_t));
-	ret = DrawScaleBitmap(index, page, rotate, s_x, s_y, s_cx, s_cy, d_x, d_y, d_cx, d_cy, canvas, info.width, info.height, info.stride, psel, &gImageData[index][page], cut_left, cut_right, cut_top, cut_bottom);
-
-	AndroidBitmap_unlockPixels(env, bitmap);
-	return ret;
+    IMAGEDATA *pData = &gImageData[index][page];
+    return DispatchBitmapDraw(
+        env, bitmap, "ImageDraw",
+        [=](void *canvas, int w, int h, int s) {
+            return DrawBitmap(index, page, half, x, y, canvas, w, h, s, pData);
+        },
+        [=](void *canvas, int w, int h, int s) {
+            return DrawBitmap565(index, page, half, x, y, canvas, w, h, s, pData);
+        });
 }
 
 /*
