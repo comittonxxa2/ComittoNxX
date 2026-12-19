@@ -2,13 +2,24 @@ package src.comitton.fileview.filelist;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 
 import jp.dip.muracoro.comittonx.R;
 
@@ -31,6 +42,7 @@ import src.comitton.dialog.CustomProgressDialog;
 
 import android.content.res.Resources;
 import android.graphics.Point;
+import android.os.SystemClock;
 import android.view.WindowMetrics;
 
 import android.annotation.SuppressLint;
@@ -152,6 +164,13 @@ public class FileSelectList implements Runnable, Callback, DialogInterface.OnDis
 	private boolean mCancelFileListDialog;
 	private boolean mCheckArchiveResult;
 	private static Set<String> mEncryptionList;
+
+	private static final long SLOW_STEP_THRESHOLD_MS = 50L;
+	private static final long INTERNAL_PROBE_TIMEOUT_SEC = 15L;
+	private static final long SDCARD_PROBE_TIMEOUT_SEC = 30L;
+	private static final long REMOTE_PROBE_TIMEOUT_SEC = 30L;
+	private static final Pattern EXTERNAL_SD_VOL_PATTERN = Pattern.compile("^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$");
+	private volatile boolean mProgressDialogDismissed = false;
 
 	public FileSelectList(Handler handler, AppCompatActivity activity, SharedPreferences sp) {
 		mActivityHandler = handler;
@@ -544,623 +563,691 @@ public class FileSelectList implements Runnable, Callback, DialogInterface.OnDis
 		return mEncryptionList.contains(string);
 	}
 
-	@SuppressLint("SuspiciousIndentation")
-    @Override
-	public void run() {
-		int logLevel = Logcat.LOG_LEVEL_WARN;
-		boolean debug = false;
-		String name;
-		int maxpage;
-		int state;
-		int size;
-		long date;
-		long nowdate;
-		boolean hit;
-
-		Thread thread = mThread;
-		boolean hidden = mHidden;
-		String marker = mMarker.toUpperCase();
-		if (marker.isEmpty()) {
-			// 空文字列ならnullにする
-			marker = null;
+	private boolean shouldRunArchiveCheck(String itemUri, long date, int extType, Map<String, String> pageKeyIndex) {
+		if (!isEncryptionTarget(FileData.FILETYPE_ARC, extType)) {
+			return false;
 		}
-		
-		ArrayList<FileData> fileList;
-		mFileList = null;
+		String encKey = DEF.resolvePageKeyIndexed(mSp, itemUri, mUser, mPass, pageKeyIndex) + "#encryption";
+		int cachedEnc = mSp.getInt(encKey, -1);
+		boolean dateChanged = isDateChanged(itemUri, date, pageKeyIndex);
+		// 未キャッシュ、または更新日時が変わったときだけ実行
+		return (cachedEnc == -1) || dateChanged;
+	}
 
-		String currentPath = DEF.relativePath(mActivity, mURI, mPath);
-		// ファイルリストのキャッシュを参照しない場合はtrue
-		mFileListFastReadOff = SetFileListActivity.GetFileListFastReadOff(mSp);
+	private static final class PendingProbe {
+		final int index;
+		final String name;
+		final String uri;
+		final long date;
+		final int type;
+		final int extType;
+		final boolean checkEnc;
+
+		PendingProbe(int index, String name, String uri, long date, int type, int extType, boolean checkEnc) {
+			this.index = index;
+			this.name = name;
+			this.uri = uri;
+			this.date = date;
+			this.type = type;
+			this.extType = extType;
+			this.checkEnc = checkEnc;
+		}
+	}
+
+	private static final class ProbeResult {
+		final int index;
+		final boolean success;
+		final Integer updatedMaxpage;
+		final Boolean encrypted;
+		final String prefUrl;
+		final Integer prefMaxpage;
+		final Integer prefDateSec;
+		final String encPrefKey;
+		final Integer encPrefValue;
+
+		private ProbeResult(int index, boolean success, Integer updatedMaxpage, Boolean encrypted, String prefUrl, Integer prefMaxpage, Integer prefDateSec, String encPrefKey, Integer encPrefValue) {
+			this.index = index;
+			this.success = success;
+			this.updatedMaxpage = updatedMaxpage;
+			this.encrypted = encrypted;
+			this.prefUrl = prefUrl;
+			this.prefMaxpage = prefMaxpage;
+			this.prefDateSec = prefDateSec;
+			this.encPrefKey = encPrefKey;
+			this.encPrefValue = encPrefValue;
+		}
+
+		static ProbeResult failed(int index) {
+			return new ProbeResult(index, false, null, null, null, null, null, null, null);
+		}
+
+		static ProbeResult ok(int index, Integer updatedMaxpage, Boolean encrypted, String prefUrl, Integer prefMaxpage, Integer prefDateSec, String encPrefKey, Integer encPrefValue) {
+			return new ProbeResult(index, true, updatedMaxpage, encrypted, prefUrl, prefMaxpage, prefDateSec, encPrefKey, encPrefValue);
+		}
+	}
+
+	private boolean isSafPath(String currentPath, int accessType) {
+		if (accessType == DEF.ACCESS_TYPE_SAF) {
+			return true;
+		}
+		return currentPath != null && currentPath.startsWith("content://");
+	}
+
+	private boolean isExternalStorageTarget(String currentPath) {
+		if (currentPath == null || currentPath.isEmpty()) {
+			return false;
+		}
+		int accessType = FileAccess.accessType(currentPath);
+		// SAF URI の場合: externalstorage.documents の authority を確認
+		if (isSafPath(currentPath, accessType)) {
+			String lower = currentPath.toLowerCase(Locale.US);
+			// 内蔵(primary)は外部SDではない。それ以外のボリュームID(XXXX-XXXX等)は外部SDの可能性が高い
+			if (lower.contains("com.android.externalstorage.documents")) {
+				if (lower.contains("%3aprimary") || lower.contains(":primary") || lower.contains("/primary")) {
+					return false;
+				}
+				return true;
+			}
+			return false;
+		}
+		// ローカルストレージ以外(SMB/WebDAV/FTP/SFTP等)はここでは外部SD扱いしない
+		if (accessType != DEF.ACCESS_TYPE_LOCAL) {
+			return false;
+		}
+		String lower = currentPath.toLowerCase(Locale.US);
+		// 内蔵ストレージ系は除外
+		if (lower.equals("/sdcard") || lower.startsWith("/sdcard/")
+			|| lower.equals("/storage/emulated") || lower.startsWith("/storage/emulated/")) {
+			return false;
+		}
+		// /mnt/media_rw/ 配下はリムーバブルメディア系
+		if (lower.startsWith("/mnt/media_rw/")) {
+			return true;
+		}
+		// /storage/<volumeId>/... の <volumeId> が SDカードUUID形式(XXXX-XXXX等)か確認
+		if (lower.startsWith("/storage/")) {
+			String rest = currentPath.substring("/storage/".length());
+			int slashIdx = rest.indexOf('/');
+			String volId = (slashIdx >= 0) ? rest.substring(0, slashIdx) : rest;
+			if (!volId.isEmpty() && !"emulated".equalsIgnoreCase(volId) && !"self".equalsIgnoreCase(volId)) {
+				if (EXTERNAL_SD_VOL_PATTERN.matcher(volId).matches()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private boolean isInterrupted(Thread targetThread) {
+		return Thread.currentThread().isInterrupted() || (targetThread != null && targetThread.isInterrupted());
+	}
+
+	private void dismissProgressDialogOnce() {
+		if (!mProgressDialogDismissed) {
+			mProgressDialogDismissed = true;
+			SetBreakProgressDialogThread();
+		}
+	}
+
+	private void cancelAllFutures(Collection<Future<ProbeResult>> futures, ExecutorService executor) {
+		if (futures != null) {
+			for (Future<ProbeResult> f : futures) {
+				if (f != null && !f.isDone()) {
+					f.cancel(true);
+				}
+			}
+		}
+		if (executor != null) {
+			executor.shutdownNow();
+		}
+	}
+
+	private String resolveItemUri(String currentPath, String name, int type) {
+		if ((type == FileData.FILETYPE_TXT || type == FileData.FILETYPE_EPUB) && FileAccess.accessType(currentPath) == DEF.ACCESS_TYPE_SAF) {
+			return currentPath + name;
+		}
+		return DEF.relativePath(mActivity, currentPath, name);
+	}
+
+	// マルチスレッドが実行可能かを調べる
+	private int resolveWorkerThreads(String currentPath, boolean hasArchiveCheck) {
+		int accessType = FileAccess.accessType(currentPath);
+		// 現在の JVM が利用できるプロセッサ(論理コア)数を返す
+		int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
+		boolean isLocalOrSaf = (accessType == DEF.ACCESS_TYPE_LOCAL || accessType == DEF.ACCESS_TYPE_SAF);
+
+		if (!isLocalOrSaf) {
+			// ローカルストレージとストレージアクセスフレームワーク以外はスレッドを1にする
+			return hasArchiveCheck ? 1 : Math.min(2, cores);
+		}
+		int cap = hasArchiveCheck ? 2 : 4;
+		return Math.min(cap, cores);
+	}
+
+	// 項目ごとに並列ワーカーで重い判定(暗号化チェック等)を行うか判定する
+	private boolean needsHeavyProbe(FileData item, String itemName, String itemUri, boolean hidden, String marker, Map<String, String> pageKeyIndex) {
+
+		if (item == null) {
+			return false;
+		}
+		int type = item.getType();
+		if (type == FileData.FILETYPE_NONE || type == FileData.FILETYPE_EPUB_SUB || type == FileData.FILETYPE_IMG) {
+			return false;
+		}
+		if (shouldRemoveItem(item, itemName, hidden, marker)) {
+			return false;
+		}
+		// 未読ファイルは対象外
+		int state = readPageState(itemUri, pageKeyIndex);
+		if (state == DEF.PAGENUMBER_UNREAD) {
+			return false;
+		}
+
+		long date = item.getDate();
+		boolean dateChanged = isDateChanged(itemUri, date, pageKeyIndex);
+		int maxpage = readMaxpage(itemUri, pageKeyIndex);
+		boolean missingMaxpage = (maxpage == DEF.PAGENUMBER_NONE);
+
+		boolean needPageReload = false;
+		if (type == FileData.FILETYPE_ARC || type == FileData.FILETYPE_PDF) {
+			if (!(mAozoraZipFile && hasValidAozoraEntry(itemUri, "#aozora"))) {
+				needPageReload = dateChanged || missingMaxpage;
+			}
+		}
+		// キャッシュ済みの暗号化判定と更新日時を比較し、必要なものだけプローブ対象にする
+		boolean needEncCheck = false;
+		if (type == FileData.FILETYPE_ARC && isEncryptionTarget(type, item.getExtType()) && mCheckArchiveResult) {
+			String encKey = DEF.resolvePageKeyIndexed(mSp, itemUri, mUser, mPass, pageKeyIndex) + "#encryption";
+			int cachedEnc = mSp.getInt(encKey, -1);
+			needEncCheck = (cachedEnc == -1) || dateChanged;
+		}
+	
+		return needPageReload || needEncCheck;
+	}
+
+	private boolean isDateChanged(String uri, long date, Map<String, String> pageKeyIndex) {
+		int nowdate = FileSelectActivity.getResolvePageKey() ? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#date", DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#date", DEF.PAGENUMBER_UNREAD);
+		return nowdate != (date / 1000);
+	}
+
+	private boolean isEncryptionTarget(int type, int extType) {
+		if (type == FileData.FILETYPE_PDF) {
+			return false;
+		}
+		if (type == FileData.FILETYPE_ARC) {
+			return extType == FileData.EXTTYPE_ZIP || extType == FileData.EXTTYPE_RAR || extType == FileData.EXTTYPE_7Z;
+		}
+		return false;
+	}
+
+	private boolean hasValidAozoraEntry(String uri, String suffix) {
+		String rawValue = mSp.getString(DEF.createUrl(uri, mUser, mPass) + suffix, null);
+		if (rawValue == null) {
+			return false;
+		}
+		String[] parts = rawValue.split(",");
+		if (parts.length < 6) {
+			return false;
+		}
+		try {
+			int rawState = Integer.parseInt(parts[0]);
+			int mp = Integer.parseInt(parts[1]);
+			if ("#aozora".equals(suffix) && rawState == -1 && mp == -1) {
+				return false;
+			}
+			return true;
+		}
+		catch (Exception ignored) {
+			return false;
+		}
+	}
+
+	// ワーカープール上で 1 件分のアーカイブ暗号化チェックを安全に実行する
+	private ProbeResult executeSafeProbe(
+		int idx, String currentPath, String itemName, String itemUri, long date,
+		int type, int extType, boolean checkEnc,
+		Map<String, String> pageKeyIndex, int logLevel) {
+
+		long tProbeStart = System.nanoTime();
+		long loadImgMs = -1L;
+		long txtLenMs = -1L;
+		long arcCheckMs = -1L;
+
+		Integer maxpageObj = null;
+		String prefUrl = null;
+		Integer prefMaxpage = null;
+		Integer prefDateSec = null;
+		Boolean encryptedObj = null;
+		String encPrefKey = null;
+		Integer encPrefVal = null;
 
 		try {
-			if (!mCacheFile || mFileListFastReadOff) {
-				fileList = FileAccess.listFiles(mActivity, currentPath, mUser, mPass, mHandler);
-
-				if (thread.isInterrupted()) {
-					// 処理中断
-					// ファイルリスト読み込みダイアログの表示を終了させる
-					SetBreakProgressDialogThread();
-					return;
-				}
-
-				if (fileList.isEmpty()) {
-					// ファイルがない場合
-					Logcat.d(logLevel, "ファイルがありません.");
-					fileList = new ArrayList<FileData>();
-					String uri = FileAccess.parent(mActivity, mPath);
-					FileData fileData;
-
-					if (!uri.isEmpty() && mParentMove) {
-						// 親フォルダを表示
-						fileData = new FileData(mActivity, "..", DEF.PAGENUMBER_NONE);
-						fileList.add(fileData);
-					}
-
-					// SDカードフォルダより上のフォルダの場合
-					String[] SDCardPath = FileAccess.getExtSdCardPaths(mActivity);
-					for (int i = 0; i < SDCardPath.length; ++i) {
-						Logcat.i(logLevel, "SD Card Path=" + SDCardPath[i] + ", mURI=" + mURI + ", mPath=" + mPath + ", currentPath=" + currentPath);
-						if (SDCardPath[i].startsWith(currentPath) && !SDCardPath[i].equals(currentPath)) {
-							int pos = SDCardPath[i].indexOf("/", mPath.length());
-							String dir = SDCardPath[i].substring(mPath.length(), pos + 1);
-
-							//途中のフォルダを表示対象に追加
-							fileData = new FileData(mActivity, dir, DEF.PAGENUMBER_UNREAD);
-							if (!fileList.contains(fileData)) {
-								Logcat.i(logLevel, "追加 dir=" + dir);
-								fileList.add(fileData);
-							}
-						}
-					}
-
-					// 処理中断
-					sendResult(true, thread);
-					mFileList = fileList;
-					// ファイルリスト読み込みダイアログの表示を終了させる
-					SetBreakProgressDialogThread();
-					return;
-				}
-
-				String uri = FileAccess.parent(mActivity, mPath);
-				if (!uri.isEmpty() && mParentMove) {
-					FileData fileData = new FileData(mActivity, "..", DEF.PAGENUMBER_NONE);
-					fileList.add(0, fileData);
-				}
-				m2FileList = fileList;
-				mCacheFile = true;
-			}
-			else	{
-				fileList = m2FileList;
+			if (Thread.currentThread().isInterrupted()) {
+				return ProbeResult.failed(idx);
 			}
 
-			// DEF.resolvePageKey()のフォールバック(完全一致するキーが無い=未読ファイルの場合に、
-			// 同一サーバー内の全既読位置データを毎回全件スキャンする処理)を、ファイル件数の多い
-			// フォルダでも軽くするため、1回だけ事前にインデックス化して使い回す。
-			Map<String, String> pageKeyIndex = DEF.buildPageKeyIndex(mSp);
+			boolean dateChanged = isDateChanged(itemUri, date, pageKeyIndex);
 
-			String uri = FileAccess.parent(mActivity, mPath);
-			int mMargin = ImageActivity.isDualMode();
-			mEncryptionList = new HashSet<>();
-			mCheckArchiveResult = SetFileListActivity.getArchivePasswordIcon(mSp);
-
-			for (int i = fileList.size() - 1; i >= 0; i--) {
-
-				// ファイルリスト読み込みダイアログのプログレスバー表示を更新
-				numerator = fileList.size() - 1 - i;
-				denominator = fileList.size();
-				progress = 100 - (int)(((float)(i) / (float)fileList.size()) * 100);
-				name = fileList.get(i).getName();
-				uri = DEF.relativePath(mActivity, currentPath, name);
-
-				if (fileList.get(i).getType() == FileData.FILETYPE_TXT) {
-					if (FileAccess.accessType(currentPath) == DEF.ACCESS_TYPE_SAF) {
-						// SAFの場合は特例でパスのURLを解決する(これを入れないと値を操作できない)
-						uri = currentPath + name;
+			if (type == FileData.FILETYPE_TXT) {
+				ImageManager localImgMgr = null;
+				TextManager localTxtMgr = null;
+				try {
+					long t0 = System.nanoTime();
+					localImgMgr = new ImageManager(mActivity, currentPath, "", mUser, mPass, 0, mHandler, mHidden, ImageManager.OPENMODE_TEXTVIEW, 1);
+					localImgMgr.LoadImageList(0, 0, 0, 0, 0);
+					loadImgMs = elapsedMs(t0);
+					logSlowStep(logLevel, "txt_load_img", itemName, loadImgMs, "type=TXT");
+					if (Thread.currentThread().isInterrupted()) {
+						return ProbeResult.failed(idx);
 					}
-					else {
-						uri = DEF.relativePath(mActivity, currentPath, name);
-					}
-					boolean chkAozora = false;
-					state = -1;
-					if (mAozoraTextFile) {
-						// 青空文庫のテキストが有効の場合
-						String rawValue = mSp.getString(DEF.createUrl(uri, mUser, mPass) + "#aozora", "-1,-1,0,0,0.0,0.0");
-						state = DEF.PAGENUMBER_UNREAD;
-						size = DEF.PAGENUMBER_NONE;
-						if (rawValue != null) {
-							String[] parts = rawValue.split(",");
-							if (parts.length >= 6) {
-								try {
-									state = Integer.parseInt(parts[0]);
-									maxpage = Integer.parseInt(parts[1]);
-									if (state == -1 && maxpage == -1) {
-										// 読書情報が無かった場合は何もしない
-									}
-									else {
-										if (state == 0 && maxpage == 0) {
-											state = -1;
-										}
-										else if (state == maxpage) {
-											state = -2;
-										}
-										else {
-											state--;
-										}
-										fileList.get(i).setMaxpage(maxpage);
-										chkAozora = true;
-									}
-								}
-		    				    catch (Exception e) {
-								}
-							}
-						}
-					}
-					if (!chkAozora) {
-						maxpage = (FileSelectActivity.getResolvePageKey()) ? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#maxpage", DEF.PAGENUMBER_NONE) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", DEF.PAGENUMBER_NONE);
-						state = (FileSelectActivity.getResolvePageKey()) ? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex), DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass), DEF.PAGENUMBER_UNREAD);
-						fileList.get(i).setMaxpage(maxpage);
-						if (state >= 0) { // 先頭ページでも動作するようにした
-							nowdate = (FileSelectActivity.getResolvePageKey()) ? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#date", DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#date", DEF.PAGENUMBER_UNREAD);
-							date = fileList.get(i).getDate();
-							if ((nowdate != ((date / 1000))) || (mChangeTextSize)) {
-								int openmode = 0;
-								// ファイルリストの読み込み
-								openmode = ImageManager.OPENMODE_TEXTVIEW;
-								mImageMgr = new ImageManager(this.mActivity, currentPath, "", mUser, mPass, 0, mHandler, mHidden, openmode, 1);
-								mImageMgr.LoadImageList(0, 0, 0, 0, 0);
-								mTextMgr = new TextManager(mImageMgr, name, mUser, mPass, mHandler, mActivity, FileData.FILETYPE_TXT);
-								SetReadConfig(mSp, mTextMgr);
-								maxpage = mTextMgr.length();
-								SharedPreferences.Editor ed = mSp.edit();
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", maxpage);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass), state);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#date", (int)((date / 1000)));
-								ed.apply();
-								releaseManager();
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							else {
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							fileList.get(i).setMaxpage(size);
-						}
-					}
-					fileList.get(i).setState(state);
+					long t1 = System.nanoTime();
+					localTxtMgr = new TextManager(localImgMgr, itemName, mUser, mPass, mHandler, mActivity, FileData.FILETYPE_TXT);
+					SetReadConfig(mSp, localTxtMgr);
+					int mp = localTxtMgr.length();
+					txtLenMs = elapsedMs(t1);
+					logSlowStep(logLevel, "txt_length", itemName, txtLenMs, "pages=" + mp);
+					maxpageObj = mp;
+					prefUrl = DEF.createUrl(itemUri, mUser, mPass);
+					prefMaxpage = mp;
+					prefDateSec = (int) (date / 1000);
 				}
-
-				if (fileList.get(i).getType() == FileData.FILETYPE_ARC
-						|| fileList.get(i).getType() == FileData.FILETYPE_PDF) {
-					boolean chkAozora = false;
-					state = -1;
-					if (mAozoraZipFile) {
-						// 青空文庫のZIPが有効の場合
-						String rawValue = mSp.getString(DEF.createUrl(uri, mUser, mPass) + "#aozora", "-1,-1,0,0,0.0,0.0");
-						state = DEF.PAGENUMBER_UNREAD;
-						size = DEF.PAGENUMBER_NONE;
-						if (rawValue != null) {
-							String[] parts = rawValue.split(",");
-							if (parts.length >= 6) {
-								try {
-									state = Integer.parseInt(parts[0]);
-									maxpage = Integer.parseInt(parts[1]);
-									if (state == -1 && maxpage == -1) {
-										// 読書情報が無かった場合は何もしない
-									}
-									else {
-										if (state == 0 && maxpage == 0) {
-											state = -1;
-										}
-										else if (state == maxpage) {
-											state = -2;
-										}
-										else {
-											state--;
-										}
-										fileList.get(i).setMaxpage(maxpage);
-										chkAozora = true;
-									}
-								}
-		    				    catch (Exception e) {
-								}
-							}
-						}
-					}
-					if (!chkAozora) {
-						maxpage = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#maxpage", DEF.PAGENUMBER_NONE) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", DEF.PAGENUMBER_NONE);
-						state = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex), DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass), DEF.PAGENUMBER_UNREAD);
-						fileList.get(i).setMaxpage(maxpage);
-						boolean changedate = false;
-						if	(state >= 0)	{ // 先頭ページでも動作するようにした
-							nowdate = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#date", DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#date", DEF.PAGENUMBER_UNREAD);
-							date = fileList.get(i).getDate();
-							if (nowdate != ((date / 1000)))	{
-								int openmode = 0;
-								// ファイルリストの読み込み
-								openmode = ImageManager.OPENMODE_VIEW;
-								// 設定の読み込み
-								mImageMgr = new ImageManager(this.mActivity, currentPath, name, mUser, mPass, 0, mHandler, mHidden, openmode, 1);
-								mImageMgr.LoadImageList(0, 0, 0, 0, 0);
-								maxpage = mImageMgr.length();
-								SharedPreferences.Editor ed = mSp.edit();
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", maxpage);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass), state);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#date", (int)((date / 1000)));
-								ed.apply();
-								releaseManager();
-								changedate = true;
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							else {
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							fileList.get(i).setMaxpage(size);
-						}
-						if (fileList.get(i).getType() == FileData.FILETYPE_PDF || fileList.get(i).getType() == FileData.FILETYPE_ARC && fileList.get(i).getExtType() != FileData.EXTTYPE_ZIP && fileList.get(i).getExtType() != FileData.EXTTYPE_RAR && fileList.get(i).getExtType() != FileData.EXTTYPE_7Z) {
-							// PDFファイル又は/ZIP/RAR/7Z以外はチェックの対象外
-						}
-						else if (mCheckArchiveResult || changedate) {
-							int mEncryption = mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#encryption", -1);
-							if (mEncryption == -1 || changedate) {
-								try {
-									ArchiveChecker.CheckResult result = ArchiveChecker.checkSingleArchive(mActivity, uri, mUser, mPass);
-									if (result != null) {
-										mEncryption = Boolean.TRUE.equals(result.encrypted) ? 1 : 0;
-										SharedPreferences.Editor ed = mSp.edit();
-										ed.putInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#encryption", mEncryption);
-										ed.apply();
-									}
-								}
-								catch (Exception e) {
-									Logcat.e(logLevel, "チェック中にエラーが発生しました: uri=" + uri, e);
-								}
-							}
-							// パスワードが設定されていればファイル名をハッシュテーブルに加える
-							if (mEncryption == 1) mEncryptionList.add(name);
-						}
-					}
-					fileList.get(i).setState(state);
-				}
-				if (fileList.get(i).getType() == FileData.FILETYPE_EPUB) {
-					if (FileAccess.accessType(currentPath) == DEF.ACCESS_TYPE_SAF) {
-						// SAFの場合は特例でパスのURLを解決する(これを入れないと値を操作できない)
-						uri = currentPath + name;
-					}
-					else {
-						uri = DEF.relativePath(mActivity, currentPath, name);
-					}
-					if (DEF.TEXT_VIEWER == mEpubViewer && !mEpubWebView) {
-						maxpage = mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "META-INF/container.xml" + "#maxpage", DEF.PAGENUMBER_NONE);
-						state = mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "META-INF/container.xml", DEF.PAGENUMBER_UNREAD);
-						fileList.get(i).setMaxpage(maxpage);
-						if	(state >= 0)	{ // 先頭ページでも動作するようにした
-							nowdate = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#date", DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#date", DEF.PAGENUMBER_UNREAD);
-							date = fileList.get(i).getDate();
-							if ((nowdate != ((date / 1000))) || (mChangeTextSize))	{
-								int openmode = 0;
-								// ファイルリストの読み込み
-								openmode = ImageManager.OPENMODE_TEXTVIEW;
-								Logcat.d(logLevel,"run: mUri + mPath=" + mURI + mPath + ", name=" + name);
-								mImageMgr = new ImageManager(this.mActivity, mURI + mPath, name, mUser, mPass, 0, mHandler, mHidden, openmode, 1);
-								mImageMgr.LoadImageList(0, 0, 0, 0, 0);
-								mTextMgr = new TextManager(mImageMgr, "META-INF/container.xml", mUser, mPass, mHandler, mActivity, FileData.FILETYPE_EPUB);
-								SetReadConfig(mSp, mTextMgr);
-								maxpage = mTextMgr.length();
-								SharedPreferences.Editor ed = mSp.edit();
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "META-INF/container.xml" + "#maxpage", maxpage);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "META-INF/container.xml", state);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#date", (int)((date / 1000)));
-								ed.apply();
-								releaseManager();
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							else	{
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							fileList.get(i).setMaxpage(size);
-						}
-					}
-					else if (DEF.TEXT_VIEWER == mEpubViewer && mEpubWebView) {
-						String rawValue = mSp.getString(DEF.createUrl(uri, mUser, mPass) + "#newepub", "0,0,0,0,0.0,0.0");
-						state = DEF.PAGENUMBER_UNREAD;
-						size = DEF.PAGENUMBER_NONE;
-						if (rawValue != null) {
-							String[] parts = rawValue.split(",");
-							if (parts.length >= 6) {
-								try {
-									state = Integer.parseInt(parts[0]);
-									maxpage = Integer.parseInt(parts[1]);
-									if (state == 0 && maxpage == 0) {
-										state = -1;
-									}
-									else if (state == maxpage) {
-										state = -2;
-									}
-									else {
-										state--;
-									}
-									fileList.get(i).setMaxpage(maxpage);
-								}
-		    				    catch (Exception e) {
-								}
-							}
-						}
-					}
-					else {
-						maxpage = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#maxpage", DEF.PAGENUMBER_NONE) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", DEF.PAGENUMBER_NONE);
-						state = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex), DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass), DEF.PAGENUMBER_UNREAD);
-						fileList.get(i).setMaxpage(maxpage);
-						if	(state >= 0)	{ // 先頭ページでも動作するようにした
-							nowdate = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#date", DEF.PAGENUMBER_UNREAD): mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#date", DEF.PAGENUMBER_UNREAD);
-							date = fileList.get(i).getDate();
-							if ((nowdate != ((date / 1000))) || (mChangeTextSize))	{
-								int openmode = 0;
-								// ファイルリストの読み込み
-								openmode = ImageManager.OPENMODE_VIEW;
-								mImageMgr = new ImageManager(this.mActivity, currentPath, "", mUser, mPass, 0, mHandler, mHidden, openmode, 1);
-								mImageMgr.LoadImageList(0, 0, 0, 0, 0);
-								maxpage = mImageMgr.length();
-								SharedPreferences.Editor ed = mSp.edit();
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", maxpage);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass), state);
-								ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#date", (int)((date / 1000)));
-								ed.apply();
-								releaseManager();
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							else {
-								if (maxpage == DEF.PAGENUMBER_NONE) {
-									state = DEF.PAGENUMBER_UNREAD;
-									size = DEF.PAGENUMBER_NONE;
-								} else if (state >= maxpage - mMargin) {
-									// 0から始まるので+1、見開きの分で-1
-									state = DEF.PAGENUMBER_READ;
-									size = maxpage;
-								} else {
-									size = maxpage;
-								}
-							}
-							fileList.get(i).setMaxpage(size);
-						}
-					}
-					fileList.get(i).setState(state);
-				}
-
-				if (fileList.get(i).getType() == FileData.FILETYPE_DIR) {
-					maxpage = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#maxpage", DEF.PAGENUMBER_NONE) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", DEF.PAGENUMBER_NONE);
-					state = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex), DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass), DEF.PAGENUMBER_UNREAD);
-					if	(state >= 0)	{ // 先頭ページでも動作するようにした
-						nowdate = (FileSelectActivity.getResolvePageKey())? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#date", DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#date", DEF.PAGENUMBER_UNREAD);
-						date = fileList.get(i).getDate();
-						if (nowdate != ((date / 1000)))	{
-							int openmode = 0;
-							// ファイルリストの読み込み
-							openmode = ImageManager.OPENMODE_VIEW;
-							// 設定の読み込み
-							mImageMgr = new ImageManager(this.mActivity, currentPath, name, mUser, mPass, 0, mHandler, mHidden, openmode, 1);
-							mImageMgr.LoadImageList(0, 0, 0, 0, 0);
-							maxpage = mImageMgr.length();
-							SharedPreferences.Editor ed = mSp.edit();
-							ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", maxpage);
-							ed.putInt(DEF.createUrl(uri, mUser, mPass), state);
-							ed.putInt(DEF.createUrl(uri, mUser, mPass) + "#date", (int)((date / 1000)));
-							ed.apply();
-							releaseManager();
-							if (maxpage == DEF.PAGENUMBER_NONE) {
-								state = DEF.PAGENUMBER_UNREAD;
-								size = DEF.PAGENUMBER_NONE;
-							} else if (state >= maxpage - mMargin) {
-								// 0から始まるので+1、見開きの分で-1
-								state = DEF.PAGENUMBER_READ;
-								size = maxpage;
-							} else {
-								size = maxpage;
-							}
-						}
-						else	{
-							if (maxpage == DEF.PAGENUMBER_NONE) {
-								state = DEF.PAGENUMBER_UNREAD;
-								size = DEF.PAGENUMBER_NONE;
-							} else if (state >= maxpage - mMargin) {
-								// 0から始まるので+1、見開きの分で-1
-								state = DEF.PAGENUMBER_READ;
-								size = maxpage;
-							} else {
-								size = maxpage;
-							}
-						}
-						fileList.get(i).setMaxpage(size);
-					}
-					fileList.get(i).setState(state);
-				}
-
-				if (fileList.get(i).getType() == FileData.FILETYPE_IMG){
-					state = DEF.PAGENUMBER_NONE;
-					fileList.get(i).setState(state);
-				}
-
-				if (fileList.get(i).getType() == FileData.FILETYPE_NONE){
-					fileList.remove(i);
-					continue;
-				}
-				if (fileList.get(i).getType() == FileData.FILETYPE_EPUB_SUB){
-					fileList.remove(i);
-					continue;
-				}
-				boolean isDirEntry = (fileList.get(i).getType() == FileData.FILETYPE_DIR || fileList.get(i).getType() == FileData.FILETYPE_PARENT);
-				if (!isDirEntry) {
-					// 通常のファイル
-					if (hidden && DEF.checkHiddenFile(name)) {
-						fileList.remove(i);
-						continue;
-					}
-				}
-
-				// ファイルのみ/フォルダのみ表示(マーカー文字列の有無に関わらず適用する)
-				if (mFileOnly && isDirEntry) {
-					fileList.remove(i);
-					continue;
-				}
-				if (mFolderOnly && !isDirEntry) {
-					fileList.remove(i);
-					continue;
-				}
-
-				hit = false;
-				if (marker != null) {
-					if (name.toUpperCase().contains(marker)) {
-						// 検索文字列が含まれる
-						hit = true;
-					}
-					//フィルタ設定
-					if(mFilter){
-						if(!hit){
-							fileList.remove(i);
-							continue;
-						}
-						//ディレクトリに適用する場合にリスト削除
-						if(!mApplyDir){
-							if(fileList.get(i).getType() == FileData.FILETYPE_DIR){
-								fileList.remove(i);
-								continue;
-							}
-						}
-					}
-				}
-				fileList.get(i).setMarker(hit);
-
-				if (thread.isInterrupted()) {
-					// 処理中断
-					// ファイルリスト読み込みダイアログの表示を終了させる
-					SetBreakProgressDialogThread();
-					return;
+				finally {
+					closeLocalManagers(localTxtMgr, localImgMgr);
 				}
 			}
-			mChangeTextSize = false;
-			// ファイルリスト読み込みダイアログの表示を終了させる
-			SetBreakProgressDialogThread();
+			else if (type == FileData.FILETYPE_ARC || type == FileData.FILETYPE_PDF) {
+				if (dateChanged && !(mAozoraZipFile && hasValidAozoraEntry(itemUri, "#aozora"))) {
+					ImageManager localImgMgr = null;
+					try {
+						long t0 = System.nanoTime();
+						localImgMgr = new ImageManager(mActivity, currentPath, itemName, mUser, mPass, 0, mHandler, mHidden, ImageManager.OPENMODE_VIEW, 1);
+						localImgMgr.LoadImageList(0, 0, 0, 0, 0);
+						int mp = localImgMgr.length();
+						loadImgMs = elapsedMs(t0);
+						logSlowStep(logLevel, "arc_load_img", itemName, loadImgMs, "ext=" + extType + ", pages=" + mp);
+						maxpageObj = mp;
+						prefUrl = DEF.createUrl(itemUri, mUser, mPass);
+						prefMaxpage = mp;
+						prefDateSec = (int) (date / 1000);
+					}
+					finally {
+						closeLocalManagers(null, localImgMgr);
+					}
+				}
+
+				if (!Thread.currentThread().isInterrupted() && checkEnc
+						&& shouldRunArchiveCheck(itemUri, date, extType, pageKeyIndex)) {
+					String key = DEF.resolvePageKeyIndexed(mSp, itemUri, mUser, mPass, pageKeyIndex) + "#encryption";
+					long t2 = System.nanoTime();
+					ArchiveChecker.CheckResult chk = ArchiveChecker.checkSingleArchive(mActivity, itemUri, mUser, mPass);
+					arcCheckMs = elapsedMs(t2);
+					boolean isEnc = (chk != null) && Boolean.TRUE.equals(chk.encrypted);
+					logSlowStep(logLevel, "arc_check", itemName, arcCheckMs, "ext=" + extType + ", enc=" + isEnc);
+					if (chk != null) {
+						encryptedObj = isEnc;
+						encPrefKey = key;
+						encPrefVal = isEnc ? 1 : 0;
+					}
+				}
+			}
+			else if (type == FileData.FILETYPE_EPUB) {
+				if (DEF.TEXT_VIEWER == mEpubViewer && !mEpubWebView) {
+					String epubUri = itemUri + "META-INF/container.xml";
+					int nowdate = FileSelectActivity.getResolvePageKey()
+						? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, itemUri, mUser, mPass, pageKeyIndex) + "#date", DEF.PAGENUMBER_UNREAD)
+						: mSp.getInt(DEF.createUrl(itemUri, mUser, mPass) + "#date", DEF.PAGENUMBER_UNREAD);
+					if (nowdate != (date / 1000) || mChangeTextSize) {
+						ImageManager localImgMgr = null;
+						TextManager localTxtMgr = null;
+						try {
+							long t0 = System.nanoTime();
+							localImgMgr = new ImageManager(mActivity, mURI + mPath, itemName, mUser, mPass, 0, mHandler, mHidden, ImageManager.OPENMODE_TEXTVIEW, 1);
+							localImgMgr.LoadImageList(0, 0, 0, 0, 0);
+							loadImgMs = elapsedMs(t0);
+							logSlowStep(logLevel, "epub_load_img", itemName, loadImgMs, "type=EPUB");
+							long t1 = System.nanoTime();
+							localTxtMgr = new TextManager(localImgMgr, "META-INF/container.xml", mUser, mPass, mHandler, mActivity, FileData.FILETYPE_EPUB);
+							SetReadConfig(mSp, localTxtMgr);
+							int mp = localTxtMgr.length();
+							txtLenMs = elapsedMs(t1);
+							logSlowStep(logLevel, "epub_length", itemName, txtLenMs, "pages=" + mp);
+							maxpageObj = mp;
+							prefUrl = DEF.createUrl(epubUri, mUser, mPass);
+							prefMaxpage = mp;
+							prefDateSec = (int) (date / 1000);
+						}
+						finally {
+							closeLocalManagers(localTxtMgr, localImgMgr);
+						}
+					}
+				}
+				else if (!(DEF.TEXT_VIEWER == mEpubViewer && mEpubWebView) && (dateChanged || mChangeTextSize)) {
+					ImageManager localImgMgr = null;
+					try {
+						long t0 = System.nanoTime();
+						localImgMgr = new ImageManager(mActivity, currentPath, "", mUser, mPass, 0, mHandler, mHidden, ImageManager.OPENMODE_VIEW, 1);
+						localImgMgr.LoadImageList(0, 0, 0, 0, 0);
+						int mp = localImgMgr.length();
+						loadImgMs = elapsedMs(t0);
+						logSlowStep(logLevel, "epub_img_load", itemName, loadImgMs, "pages=" + mp);
+						maxpageObj = mp;
+						prefUrl = DEF.createUrl(itemUri, mUser, mPass);
+						prefMaxpage = mp;
+						prefDateSec = (int) (date / 1000);
+					}
+					finally {
+						closeLocalManagers(null, localImgMgr);
+					}
+				}
+			}
+			else if (type == FileData.FILETYPE_DIR && dateChanged) {
+				ImageManager localImgMgr = null;
+				try {
+					long t0 = System.nanoTime();
+					localImgMgr = new ImageManager(mActivity, currentPath, itemName, mUser, mPass, 0, mHandler, mHidden, ImageManager.OPENMODE_VIEW, 1);
+					localImgMgr.LoadImageList(0, 0, 0, 0, 0);
+					int mp = localImgMgr.length();
+					loadImgMs = elapsedMs(t0);
+					logSlowStep(logLevel, "dir_load_img", itemName, loadImgMs, "pages=" + mp);
+					maxpageObj = mp;
+					prefUrl = DEF.createUrl(itemUri, mUser, mPass);
+					prefMaxpage = mp;
+					prefDateSec = (int) (date / 1000);
+				}
+				finally {
+					closeLocalManagers(null, localImgMgr);
+				}
+			}
+
+			long totalProbeMs = elapsedMs(tProbeStart);
+			if (totalProbeMs >= SLOW_STEP_THRESHOLD_MS) {
+				Logcat.i(logLevel, String.format(Locale.US, "ProbeDetail[name=%s, total=%dms, loadImg=%dms, txtLen=%dms, arcCheck=%dms]", sanitizeLogValue(itemName), totalProbeMs, loadImgMs, txtLenMs, arcCheckMs));
+			}
+			return ProbeResult.ok(idx, maxpageObj, encryptedObj, prefUrl, prefMaxpage, prefDateSec, encPrefKey, encPrefVal);
 		}
 		catch (Exception e) {
-			Logcat.e(logLevel, "", e);
-			sendResult(false, e.toString(), thread);
-			// ファイルリスト読み込みダイアログの表示を終了させる
-			SetBreakProgressDialogThread();
+			Logcat.e(logLevel, String.format(Locale.US, "ProbeError[name=%s, elapsed=%dms, loadImg=%dms, txtLen=%dms, arcCheck=%dms]", sanitizeLogValue(itemName), elapsedMs(tProbeStart), loadImgMs, txtLenMs, arcCheckMs), e);
+			return ProbeResult.failed(idx);
+		}
+	}
+
+	private long resolveProbeTimeoutSeconds(String currentPath, boolean hasArchiveCheck) {
+		int accessType = FileAccess.accessType(currentPath);
+		if (accessType == DEF.ACCESS_TYPE_LOCAL || accessType == DEF.ACCESS_TYPE_SAF) {
+			if (isExternalStorageTarget(currentPath)) {
+				// 外部SDカード(またはSD由来SAF)はI/O遅延を見越して余裕を持たせる
+				return hasArchiveCheck ? SDCARD_PROBE_TIMEOUT_SEC : 20L;
+			}
+			return hasArchiveCheck ? INTERNAL_PROBE_TIMEOUT_SEC : 10L;
+		}
+		// SMB / WebDAV / FTP / SFTP 等のリモート系
+		return REMOTE_PROBE_TIMEOUT_SEC;
+	}
+
+	// Future の完了をタイムアウト付きで待ち、失敗・タイムアウト・例外・中断の理由を返す
+	private ProbeResult awaitProbeResultWithCancel(
+		Future<ProbeResult> future,
+		int index,
+		long timeoutSec,
+		Thread ownerThread,
+		Map<Integer, Future<ProbeResult>> futures,
+		ExecutorService exec,
+		int logLevel) {
+		long tWaitStart = System.nanoTime();
+		try {
+			ProbeResult res = future.get(timeoutSec, TimeUnit.SECONDS);
+			return (res != null) ? res : ProbeResult.failed(index);
+		}
+		catch (TimeoutException e) {
+			Logcat.w(logLevel, String.format(Locale.US, "ProbeFallback[reason=timeout, idx=%d, timeoutSec=%d, elapsed=%dms]", index, timeoutSec, elapsedMs(tWaitStart)));
+			future.cancel(true);
+			return ProbeResult.failed(index);
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			cancelAllFutures(futures != null ? futures.values() : null, exec);
+			return ProbeResult.failed(index);
+		}
+		catch (ExecutionException e) {
+			Logcat.e(logLevel, String.format(Locale.US, "ProbeFallback[reason=exception, idx=%d, elapsed=%dms]", index, elapsedMs(tWaitStart)), e.getCause());
+			return ProbeResult.failed(index);
+		}
+	}
+
+	// プローブが成功した結果を SharedPreferences と FileData に反映する
+	private void applySuccessfulProbeResult(FileData item, String name, String currentPath, ProbeResult res, int mMargin) {
+		if (item == null || res == null || !res.success) {
 			return;
 		}
+		// ページ数・更新日時・暗号化キャッシュを SharedPreferences へまとめて保存
+		SharedPreferences.Editor ed = null;
+		if (res.prefUrl != null && res.prefMaxpage != null && res.prefDateSec != null) {
+			ed = mSp.edit();
+			ed.putInt(res.prefUrl + "#maxpage", res.prefMaxpage);
+			ed.putInt(res.prefUrl + "#date", res.prefDateSec);
+		}
+		if (res.encPrefKey != null && res.encPrefValue != null) {
+			if (ed == null) {
+				ed = mSp.edit();
+			}
+			ed.putInt(res.encPrefKey, res.encPrefValue);
+		}
+		if (ed != null) {
+			ed.apply();
+		}
+		// 暗号化対象リストへ反映(既存仕様に合わせて name を登録)
+		if (Boolean.TRUE.equals(res.encrypted)) {
+			if (!mEncryptionList.contains(name)) {
+				mEncryptionList.add(name);
+			}
+		}
+		// 現在の閲覧状態を読み取り、ページ数更新に伴う未読・読了状態を反映
+		String itemUri = resolveItemUri(currentPath, name, item.getType());
+		int state = readPageState(itemUri, DEF.buildPageKeyIndex(mSp));
+		if (res.updatedMaxpage != null) {
+			int mp = res.updatedMaxpage;
+			if (state >= 0) {
+				if (mp == DEF.PAGENUMBER_NONE) {
+					state = DEF.PAGENUMBER_UNREAD;
+				}
+				else if (state >= mp - mMargin) {
+					state = DEF.PAGENUMBER_READ;
+				}
+			}
+			item.setMaxpage(mp);
+		}
+		item.setState(state);
+	}
 
-		if (thread.isInterrupted()) {
-			// 処理中断
-			// ファイルリスト読み込みダイアログの表示を終了させる
-			SetBreakProgressDialogThread();
-			return;
+	// プローブ失敗・タイムアウト・例外時のフォールバック処理
+	private void applyFallbackState(FileData item, String name, String itemUri, Map<String, String> pageKeyIndex, int mMargin) {
+		applyStateFromPreferences(item, name, itemUri, pageKeyIndex, mMargin);
+	}
+
+	// 通常スキップ時(プローブ不要時)に、保存済み状態から表示値を復元する
+	private void applyCachedState(FileData item, String name, String itemUri, Map<String, String> pageKeyIndex, int mMargin) {
+		applyStateFromPreferences(item, name, itemUri, pageKeyIndex, mMargin);
+	}
+
+	private void applyStateFromPreferences(FileData item, String name, String itemUri, Map<String, String> pageKeyIndex, int mMargin) {
+		int type = item.getType();
+		int state = DEF.PAGENUMBER_UNREAD;
+		int maxpage = DEF.PAGENUMBER_NONE;
+
+		if (type == FileData.FILETYPE_TXT) {
+			if (mAozoraTextFile && tryApplyAozoraState(item, itemUri, "#aozora")) {
+				return;
+			}
+			maxpage = readMaxpage(itemUri, pageKeyIndex);
+			state = readPageState(itemUri, pageKeyIndex);
+			item.setMaxpage(resolveDisplaySize(state, maxpage));
+			item.setState(state);
+		}
+		else if (type == FileData.FILETYPE_ARC || type == FileData.FILETYPE_PDF) {
+			if (mAozoraZipFile && tryApplyAozoraState(item, itemUri, "#aozora")) {
+				return;
+			}
+			maxpage = readMaxpage(itemUri, pageKeyIndex);
+			state = readPageState(itemUri, pageKeyIndex);
+			item.setMaxpage(resolveDisplaySize(state, maxpage));
+			item.setState(state);
+		}
+		else if (type == FileData.FILETYPE_EPUB) {
+			if (DEF.TEXT_VIEWER == mEpubViewer && !mEpubWebView) {
+				String epubUri = itemUri + "META-INF/container.xml";
+				maxpage = mSp.getInt(DEF.createUrl(epubUri, mUser, mPass) + "#maxpage", DEF.PAGENUMBER_NONE);
+				state = mSp.getInt(DEF.createUrl(epubUri, mUser, mPass), DEF.PAGENUMBER_UNREAD);
+				item.setMaxpage(resolveDisplaySize(state, maxpage));
+				item.setState(state);
+			}
+			else if (DEF.TEXT_VIEWER == mEpubViewer && mEpubWebView) {
+				if (!tryApplyAozoraState(item, itemUri, "#newepub")) {
+					item.setState(DEF.PAGENUMBER_UNREAD);
+				}
+			}
+			else {
+				maxpage = readMaxpage(itemUri, pageKeyIndex);
+				state = readPageState(itemUri, pageKeyIndex);
+				item.setMaxpage(resolveDisplaySize(state, maxpage));
+				item.setState(state);
+			}
+		}
+		else if (type == FileData.FILETYPE_DIR) {
+			maxpage = readMaxpage(itemUri, pageKeyIndex);
+			state = readPageState(itemUri, pageKeyIndex);
+			if (state >= 0) {
+				item.setMaxpage(resolveDisplaySize(state, maxpage));
+			}
+			item.setState(state);
+		}
+		else if (type == FileData.FILETYPE_IMG) {
+			item.setState(DEF.PAGENUMBER_NONE);
+		}
+	}
+
+	private int readMaxpage(String uri, Map<String, String> pageKeyIndex) {
+		return FileSelectActivity.getResolvePageKey() ? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex) + "#maxpage", DEF.PAGENUMBER_NONE) : mSp.getInt(DEF.createUrl(uri, mUser, mPass) + "#maxpage", DEF.PAGENUMBER_NONE);
+	}
+
+	private int readPageState(String uri, Map<String, String> pageKeyIndex) {
+		return FileSelectActivity.getResolvePageKey() ? mSp.getInt(DEF.resolvePageKeyIndexed(mSp, uri, mUser, mPass, pageKeyIndex), DEF.PAGENUMBER_UNREAD) : mSp.getInt(DEF.createUrl(uri, mUser, mPass), DEF.PAGENUMBER_UNREAD);
+	}
+
+	private int resolveDisplaySize(int state, int maxpage) {
+		if (state < 0 || maxpage == DEF.PAGENUMBER_NONE) {
+			return maxpage;
+		}
+		return maxpage;
+	}
+
+	private boolean tryApplyAozoraState(FileData item, String uri, String suffix) {
+		String rawValue = mSp.getString(DEF.createUrl(uri, mUser, mPass) + suffix, null);
+		if (rawValue == null) {
+			return false;
+		}
+		String[] parts = rawValue.split(",");
+		if (parts.length < 6) {
+			return false;
+		}
+		try {
+			int rawState = Integer.parseInt(parts[0]);
+			int mp = Integer.parseInt(parts[1]);
+			if ("#aozora".equals(suffix) && rawState == -1 && mp == -1) {
+				item.setState(DEF.PAGENUMBER_UNREAD);
+				return true;
+			}
+			int st = (rawState == 0 && mp == 0) ? -1 : (rawState == mp ? -2 : rawState - 1);
+			item.setMaxpage(mp);
+			item.setState(st);
+			return true;
+		}
+		catch (Exception ignored) {
+			return false;
+		}
+	}
+
+	private boolean shouldRemoveItem(FileData item, String name, boolean hidden, String marker) {
+		int type = item.getType();
+		if (type == FileData.FILETYPE_NONE || type == FileData.FILETYPE_EPUB_SUB) {
+			return true;
+		}
+		boolean isDirEntry = (type == FileData.FILETYPE_DIR || type == FileData.FILETYPE_PARENT);
+		if (!isDirEntry && hidden && DEF.checkHiddenFile(name)) {
+			return true;
+		}
+		if (mFileOnly && isDirEntry) {
+			return true;
+		}
+		if (mFolderOnly && !isDirEntry) {
+			return true;
 		}
 
-		// sort
+		boolean hit = false;
+		if (marker != null) {
+			if (name.toUpperCase(Locale.ROOT).contains(marker)) {
+				hit = true;
+			}
+			if (mFilter) {
+				if (!hit) {
+					return true;
+				}
+				if (!mApplyDir && type == FileData.FILETYPE_DIR) {
+					return true;
+				}
+			}
+		}
+		item.setMarker(hit);
+		return false;
+	}
+
+	private void applySortAndFileOption(ArrayList<FileData> fileList) {
 		if (mSortMode != 0) {
 			// ソートあり設定の場合
 			if (mSortMode == DEF.ZIPSORT_SHUFFLESEP || mSortMode == DEF.ZIPSORT_SHUFFLEMGR) {
-				if (!mKeepSortShuffle || mKeepSortShuffle && !mKeepShuffle) {
+				if (!mKeepSortShuffle || !mKeepShuffle) {
 					mKeepShuffle = true;
 					// シャッフル
-					ArrayList<FileData> par_list = new ArrayList<FileData>();
-					ArrayList<FileData> all_list = new ArrayList<FileData>();
-					ArrayList<FileData> dir_list = new ArrayList<FileData>();
-					ArrayList<FileData> file_list = new ArrayList<FileData>();
+					ArrayList<FileData> parList = new ArrayList<>();
+					ArrayList<FileData> allList = new ArrayList<>();
+					ArrayList<FileData> dirList = new ArrayList<>();
+					ArrayList<FileData> fList = new ArrayList<>();
 					// ディレクトリとファイルを分離
 					for (int i = 0; i < fileList.size(); i++) {
-						if (fileList.get(i).getType() == FileData.FILETYPE_PARENT) {
-							par_list.add(fileList.get(i));
+						FileData entry = fileList.get(i);
+						if (entry.getType() == FileData.FILETYPE_PARENT) {
+							parList.add(entry);
 						}
-						else if (fileList.get(i).getType() == FileData.FILETYPE_DIR) {
-							dir_list.add(fileList.get(i));
-							all_list.add(fileList.get(i));
+						else if (entry.getType() == FileData.FILETYPE_DIR) {
+							dirList.add(entry);
+							allList.add(entry);
 						}
 						else {
-							file_list.add(fileList.get(i));
-							all_list.add(fileList.get(i));
+							fList.add(entry);
+							allList.add(entry);
 						}
 					}
 					// 別々にシャッフル
-					Collections.shuffle(dir_list);
-					Collections.shuffle(file_list);
-					Collections.shuffle(all_list);
+					Collections.shuffle(dirList);
+					Collections.shuffle(fList);
+					Collections.shuffle(allList);
 					// マージ
-					fileList = new ArrayList<FileData>(par_list);
+					ArrayList<FileData> merged = new ArrayList<>(parList);
 					if (mSortMode == DEF.ZIPSORT_SHUFFLESEP) {
-						fileList.addAll(dir_list);
-						fileList.addAll(file_list);
+						merged.addAll(dirList);
+						merged.addAll(fList);
 					}
 					else {
-						fileList.addAll(all_list);
+						merged.addAll(allList);
 					}
+					fileList.clear();
+					fileList.addAll(merged);
 					// シャッフルの値を保存
-					m3FileList = fileList;
+					m3FileList = new ArrayList<>(fileList);
 				}
 				else {
 					// シャッフルの値を取り出す
-					fileList = m3FileList;
+					fileList.clear();
+					fileList.addAll(m3FileList);
 				}
 			}
 			else {
@@ -1169,17 +1256,346 @@ public class FileSelectList implements Runnable, Callback, DialogInterface.OnDis
 		}
 		// ファイル別ソート
 		SoftFileOption(fileList);
+	}
 
-		if (thread.isInterrupted()) {
-			// 処理中断
-			// ファイルリスト読み込みダイアログの表示を終了させる
-			SetBreakProgressDialogThread();
-			return;
+	private void closeLocalManagers(TextManager localTxtMgr, ImageManager localImgMgr) {
+		if (localTxtMgr != null) {
+			try {
+				localTxtMgr.release();
+			}
+			catch (Exception ignored) {
+			}
 		}
-		mFileList = fileList;
-		sendResult(true, thread);
-		// ファイルリスト読み込みダイアログの表示を終了させる
-		SetBreakProgressDialogThread();
+		if (localImgMgr != null) {
+			try {
+				localImgMgr.close();
+			}
+			catch (Exception ignored) {
+			}
+		}
+	}
+
+	private static long elapsedMs(long startNs) {
+		return (System.nanoTime() - startNs) / 1_000_000L;
+	}
+
+	private static void logSlowStep(int logLevel, String step, String name, long ms, String extra) {
+		if (ms >= SLOW_STEP_THRESHOLD_MS) {
+			Logcat.w(logLevel, String.format(
+				Locale.US,
+				"ProbeSlow[step=%s, ms=%d, name=%s%s]",
+				step,
+				ms,
+				sanitizeLogValue(name),
+				(extra != null && !extra.isEmpty()) ? (", " + extra) : ""
+			));
+		}
+	}
+
+	private static String formatAccessTypeTag(String currentPath) {
+		int accessType = FileAccess.accessType(currentPath);
+		if (accessType == DEF.ACCESS_TYPE_LOCAL) {
+			return "local";
+		}
+		if (accessType == DEF.ACCESS_TYPE_SAF) {
+			return "saf";
+		}
+		return "type_" + accessType;
+	}
+
+	private static String formatCacheStateTag(boolean cacheFile, boolean fastReadOff) {
+		if (fastReadOff) {
+			return "bypass";
+		}
+		return cacheFile ? "hit" : "miss";
+	}
+
+	private static String sanitizeTag(String raw, String fallback) {
+		if (raw == null || raw.isEmpty()) {
+			return fallback;
+		}
+		String cleaned = raw.replaceAll("[^A-Za-z0-9_-]", "_");
+		return cleaned.isEmpty() ? fallback : cleaned;
+	}
+
+	private static String sanitizeLogValue(String value) {
+		if (value == null) {
+			return "null";
+		}
+		return value.replaceAll("[\\r\\n\\t]", " ");
+	}
+
+	// マルチスレッド対応のため全面的に書き直した
+	@Override
+	public void run() {
+		int logLevel = Logcat.LOG_LEVEL_WARN;
+		mProgressDialogDismissed = false;
+		long tStart = SystemClock.elapsedRealtime();
+
+		Thread thread = mThread;
+		boolean hidden = mHidden;
+		String marker = (mMarker != null) ? mMarker.toUpperCase(Locale.ROOT) : "";
+		if (marker.isEmpty()) {
+			// 空文字列ならnullにする
+			marker = null;
+		}
+
+		ArrayList<FileData> fileList;
+		mFileList = null;
+
+		String currentPath = DEF.relativePath(mActivity, mURI, mPath);
+		// ファイルリストのキャッシュを参照しない場合はtrue
+		mFileListFastReadOff = SetFileListActivity.GetFileListFastReadOff(mSp);
+
+		Map<Integer, Future<ProbeResult>> futures = null;
+		ExecutorService executor = null;
+
+		try {
+			if (isInterrupted(thread)) {
+				return;
+			}
+			// ファイル一覧取得またはキャッシュ参照
+			if (!mCacheFile || mFileListFastReadOff) {
+				fileList = FileAccess.listFiles(mActivity, currentPath, mUser, mPass, mHandler);
+
+				if (isInterrupted(thread)) {
+					// 処理中断
+					return;
+				}
+
+				if (fileList == null || fileList.isEmpty()) {
+					Logcat.d(logLevel, "ファイルがありません.");
+					fileList = new ArrayList<FileData>();
+					String parentUri = FileAccess.parent(mActivity, mPath);
+					FileData fileData;
+
+					if (!parentUri.isEmpty()  && mParentMove) {
+						// 親フォルダを表示
+						fileData = new FileData(mActivity, "..", DEF.PAGENUMBER_NONE);
+						fileList.add(fileData);
+					}
+
+					// SDカードフォルダより上のフォルダの場合
+					String[] sdCardPaths = FileAccess.getExtSdCardPaths(mActivity);
+					for (int i = 0; i < sdCardPaths.length; ++i) {
+						Logcat.i(logLevel, "SD Card Path=" + sdCardPaths[i] + ", mURI=" + mURI + ", mPath=" + mPath + ", currentPath=" + currentPath);
+						if (sdCardPaths[i].startsWith(currentPath) && !sdCardPaths[i].equals(currentPath)) {
+							int pos = sdCardPaths[i].indexOf("/", mPath.length());
+							if (pos >= 0) {
+								String dir = sdCardPaths[i].substring(mPath.length(), pos + 1);
+								//途中のフォルダを表示対象に追加
+								fileData = new FileData(mActivity, dir, DEF.PAGENUMBER_UNREAD);
+								if (!fileList.contains(fileData)) {
+									Logcat.i(logLevel, "追加 dir=" + dir);
+									fileList.add(fileData);
+								}
+							}
+						}
+					}
+
+					// 処理中断
+					sendResult(true, thread);
+					mFileList = fileList;
+					return;
+				}
+
+				String parentUri = FileAccess.parent(mActivity, mPath);
+				if (!parentUri.isEmpty() && mParentMove) {
+					FileData fileData = new FileData(mActivity, "..", DEF.PAGENUMBER_NONE);
+					fileList.add(0, fileData);
+				}
+				m2FileList = fileList;
+				mCacheFile = true;
+			}
+			else {
+				fileList = m2FileList;
+			}
+
+			long tAfterList = SystemClock.elapsedRealtime();
+
+			if (isInterrupted(thread)) {
+				return;
+			}
+
+			// ページキーインデックスの事前構築
+			Map<String, String> pageKeyIndex = DEF.buildPageKeyIndex(mSp);
+			long tAfterIndex = SystemClock.elapsedRealtime();
+
+			int mMargin = ImageActivity.isDualMode();
+			mEncryptionList = new HashSet<>();
+			mCheckArchiveResult = SetFileListActivity.getArchivePasswordIcon(mSp);
+
+			int count = fileList.size();
+			List<PendingProbe> pendingList = new ArrayList<>();
+			Map<Integer, PendingProbe> pendingByIndex = new HashMap<>();
+
+			// 重いプローブ対象だけを抽出(0件ならスレッドプールを作らない)
+			for (int i = count - 1; i >= 0; i--) {
+				if (isInterrupted(thread)) {
+					return;
+				}
+				FileData item = fileList.get(i);
+				String itemName = item.getName();
+				String itemUri = resolveItemUri(currentPath, itemName, item.getType());
+
+				if (needsHeavyProbe(item, itemName, itemUri, hidden, marker, pageKeyIndex)) {
+					boolean checkEnc = (mCheckArchiveResult || isDateChanged(itemUri, item.getDate(), pageKeyIndex));
+					PendingProbe p = new PendingProbe(i, itemName, itemUri, item.getDate(), item.getType(), item.getExtType(), checkEnc);
+					pendingList.add(p);
+					pendingByIndex.put(i, p);
+				}
+			}
+
+			int taskCount = pendingList.size();
+			int workerCount = 0;
+
+			if (taskCount >= 2) {
+				// マルチスレッドが実行可能かを調べる
+				int desired = resolveWorkerThreads(currentPath, mCheckArchiveResult);
+				workerCount = Math.min(desired, taskCount);
+				if (workerCount > 1) {
+					// マルチスレッド実行
+					executor = Executors.newFixedThreadPool(workerCount);
+					futures = new HashMap<>(taskCount * 2);
+
+					for (PendingProbe p : pendingList) {
+						if (isInterrupted(thread)) {
+							cancelAllFutures(futures.values(), executor);
+							return;
+						}
+						Callable<ProbeResult> task = () -> {
+							if (Thread.currentThread().isInterrupted()) {
+								return ProbeResult.failed(p.index);
+							}
+							// ワーカープール上で 1 件分のアーカイブ暗号化チェックを安全に実行する
+							return executeSafeProbe(p.index, currentPath, p.name, p.uri, p.date, p.type, p.extType, p.checkEnc, pageKeyIndex, logLevel);
+						};
+						futures.put(p.index, executor.submit(task));
+					}
+				}
+				else {
+					workerCount = 1;
+				}
+			}
+			else if (taskCount == 1) {
+				workerCount = 1;
+			}
+
+			int okCount = 0;
+			int failCount = 0;
+
+			// 結果反映・フォールバック・不要要素削除(走査スレッド側で順次実施)
+			for (int i = count - 1; i >= 0; i--) {
+				if (isInterrupted(thread)) {
+					cancelAllFutures(futures != null ? futures.values() : null, executor);
+					return;
+				}
+
+				numerator = count - 1 - i;
+				denominator = count;
+				progress = 100 - (int) (((float) i / (float) count) * 100);
+
+				FileData item = fileList.get(i);
+				String name = item.getName();
+				String itemUri = resolveItemUri(currentPath, name, item.getType());
+
+				Future<ProbeResult> future = (futures != null) ? futures.get(i) : null;
+				if (future != null) {
+					long timeoutSec = resolveProbeTimeoutSeconds(currentPath, mCheckArchiveResult);
+					ProbeResult res = awaitProbeResultWithCancel(future, i, timeoutSec, thread, futures, executor, logLevel);
+					if (isInterrupted(thread)) {
+						return;
+					}
+					if (res.success) {
+						okCount++;
+						applySuccessfulProbeResult(item, name ,currentPath, res, mMargin);
+					}
+					else {
+						failCount++;
+						applyFallbackState(item, name, itemUri, pageKeyIndex, mMargin);
+					}
+				}
+				else {
+					PendingProbe directTarget = pendingByIndex.get(i);
+					if (directTarget != null) {
+						// ワーカープール上で 1 件分のアーカイブ暗号化チェックを安全に実行する
+						ProbeResult res = executeSafeProbe(directTarget.index, currentPath, directTarget.name, directTarget.uri, directTarget.date, directTarget.type, directTarget.extType, directTarget.checkEnc, pageKeyIndex, logLevel);
+						if (isInterrupted(thread)) {
+							return;
+						}
+						if (res.success) {
+							okCount++;
+							applySuccessfulProbeResult(item, name, currentPath, res, mMargin);
+						}
+						else {
+							failCount++;
+							applyFallbackState(item, name, itemUri, pageKeyIndex, mMargin);
+						}
+					}
+					else {
+						applyCachedState(item, name, itemUri, pageKeyIndex, mMargin);
+					}
+				}
+
+				if (shouldRemoveItem(item, name, hidden, marker)) {
+					fileList.remove(i);
+				}
+			}
+
+			if (executor != null) {
+				executor.shutdownNow();
+				executor = null;
+			}
+
+			long tAfterProbe = SystemClock.elapsedRealtime();
+			mChangeTextSize = false;
+
+			if (isInterrupted(thread)) {
+				return;
+			}
+
+			// ソート・ファイル別オプション適用
+			applySortAndFileOption(fileList);
+
+			if (isInterrupted(thread)) {
+				return;
+			}
+
+			long tEnd = SystemClock.elapsedRealtime();
+
+			String srcTag = sanitizeTag(formatAccessTypeTag(currentPath), "unknown");
+			String cacheTag = sanitizeTag(formatCacheStateTag(mCacheFile, mFileListFastReadOff), "unknown");
+			Logcat.i(logLevel, String.format(
+				Locale.US,
+				"ProbeBench[src=%s, cache=%s, threads=%d, items=%d, ok=%d, fail=%d]: list=%dms, index=%dms, probe=%dms, post=%dms, total=%dms",
+				srcTag,
+				cacheTag,
+				workerCount,
+				count,
+				okCount,
+				failCount,
+				(tAfterList - tStart),
+				(tAfterIndex - tAfterList),
+				(tAfterProbe - tAfterIndex),
+				(tEnd - tAfterProbe),
+				(tEnd - tStart)
+			));
+
+			mFileList = fileList;
+			sendResult(true, thread);
+
+		}
+		catch (Exception e) {
+			if (!isInterrupted(thread)) {
+				Logcat.e(logLevel, "", e);
+				sendResult(false, e.toString(), thread);
+			}
+		}
+		finally {
+			// どの出口から抜けても実行中タスクを止め、プログレスダイアログを必ず1回閉じる
+			cancelAllFutures(futures != null ? futures.values() : null, executor);
+			dismissProgressDialogOnce();
+		}
 	}
 
 	public class MyComparator implements Comparator<FileData> {
