@@ -1096,6 +1096,8 @@ public class DEF {
 	public static final String KEY_SAVEARCHIVEPASSWORD = "SaveArchivePassword";
 	public static final String KEY_ARCHIVEPASSWORDICON = "ArchivePasswordIcon";
 
+	public static final String KEY_IMAGEDIALOGSTARTTIME = "ImageDialogStartTime";
+
 	// プロファイル設定
 	public static final String KEY_PROFILE_WORD_01 = "Profile1";
 	public static final String KEY_PROFILE_WORD_02 = "Profile2";
@@ -1950,6 +1952,9 @@ public class DEF {
 
 	public static final int MAX_CORNERTOUCHHLIMIT = 50;
 	public static final int DEFAULT_CORNERTOUCHHLIMIT = 0;
+
+	public static final int DEFAULT_IMAGEDIALOGSTARTTIME = 3;
+	public static final int MAX_IMAGEDIALOGSTARTTIME = 100;
 
 	// テキストビュワー設定
 	public static final String KEY_TX_INISCALE = "txIniScale";
