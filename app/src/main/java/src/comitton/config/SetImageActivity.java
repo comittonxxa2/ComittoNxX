@@ -1,6 +1,7 @@
 package src.comitton.config;
 
 import src.comitton.config.seekbar.CornerTouchHLimitSeekbar;
+import src.comitton.config.seekbar.ImageDialogStartSeekbar;
 import src.comitton.helpview.HelpActivity;
 import src.comitton.common.DEF;
 import src.comitton.common.Logcat;
@@ -64,6 +65,7 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 	private Preference dirPreference;
 	private SharedPreferences sharedPreferences;
 	private String mStartpath = null;
+	private ImageDialogStartSeekbar mImageDialogStart;
 
 	private OperationPreference mTapPattern;
 	private PageNumberPreference mPageNumber;
@@ -272,6 +274,7 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 
 		mImageDownloadFormat = (ListPreference)getPreferenceScreen().findPreference(DEF.KEY_IMAGEDOWNLOADFORMAT);
 		mImageDownloadFilename = (EditTextPreference) getPreferenceScreen().findPreference(DEF.KEY_IMAGEDOWNLOADFILENAME);
+		mImageDialogStart = (ImageDialogStartSeekbar)getPreferenceScreen().findPreference(DEF.KEY_IMAGEDIALOGSTARTTIME);
 
 		if (mImageDownloadFilename != null) {
 			// 画像の保存時のファイル名の設定
@@ -435,6 +438,7 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 				ed.putString(DEF.KEY_IMAGEDOWNLOADFORMAT, "0");
 				ed.putBoolean(DEF.KEY_IMAGEDOWNLOADDATETIME, false);
 				ed.putString(DEF.KEY_IMAGEDOWNLOAD_DIRECTORY, "");
+				ed.putInt(DEF.KEY_IMAGEDIALOGSTARTTIME, DEF.DEFAULT_IMAGEDIALOGSTARTTIME);
 				ed.apply();
 				// アクティビティを再起動
 				ListViewScrollUtils.restartActivityWithPosition(this, getListView());
@@ -556,6 +560,7 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		mCornerTouchHLimit.setSummary(getCornerTouchHLimitSummary(sharedPreferences));
 		mImageDownloadFormat.setSummary(getImageDownloadFormatSummary(sharedPreferences));
 		mImageDownloadFilename.setSummary(getImageDownloadFilenameSummary(sharedPreferences));
+		mImageDialogStart.setSummary(getImageDialogStartSummary(sharedPreferences));
 
 		SetCommonActivity.SetOrientationEventListenerEnable(sharedPreferences);
 	}
@@ -651,11 +656,14 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		else if(key.equals(DEF.KEY_CORNERTOUCHHLIMIT)){
 			mCornerTouchHLimit.setSummary(getCornerTouchHLimitSummary(sharedPreferences));
 		}
-		if(key.equals(DEF.KEY_IMAGEDOWNLOADFORMAT)){
+		else if(key.equals(DEF.KEY_IMAGEDOWNLOADFORMAT)){
 			mImageDownloadFormat.setSummary(getImageDownloadFormatSummary(sharedPreferences));
 		}
-		if(key.equals(DEF.KEY_IMAGEDOWNLOADFILENAME)){
+		else if(key.equals(DEF.KEY_IMAGEDOWNLOADFILENAME)){
 			mImageDownloadFilename.setSummary(getImageDownloadFilenameSummary(sharedPreferences));
+		}
+		else if(key.equals(DEF.KEY_IMAGEDIALOGSTARTTIME)){
+			mImageDialogStart.setSummary(getImageDialogStartSummary(sharedPreferences));
 		}
 	}
 
@@ -1125,6 +1133,11 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		return flag;
 	}
 
+	public static int getImageDialogStart(SharedPreferences sharedPreferences){
+		int num =  DEF.getInt(sharedPreferences, DEF.KEY_IMAGEDIALOGSTARTTIME, DEF.DEFAULT_IMAGEDIALOGSTARTTIME);
+		return num;
+	}
+
 	// 設定の読込(定義変更中)
 	private String getViewRotaSummary(SharedPreferences sharedPreferences){
 		int val = getViewRota(sharedPreferences);
@@ -1277,4 +1290,10 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		return true;
 	}
 
+	private String getImageDialogStartSummary(SharedPreferences sharedPreferences){
+		int size = getImageDialogStart(sharedPreferences);
+		Resources res = getResources();
+		String summ1 = res.getString(R.string.msecSumm1);
+		return	DEF.getMSecStr100(size, summ1);
+	}
 }
