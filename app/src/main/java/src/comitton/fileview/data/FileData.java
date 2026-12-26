@@ -46,6 +46,7 @@ public class FileData {
 	public static final short EXTTYPE_HEIF = 53;
 	public static final short EXTTYPE_JXL = 54;
 	public static final short EXTTYPE_EPUB = 55;
+	public static final short EXTTYPE_BMP = 56;
 
 	private String name;
 	private String path;
@@ -294,6 +295,9 @@ public class FileData {
 		if (filename.endsWith(".jxl")) {
 			return EXTTYPE_JXL;
 		}
+		if (filename.endsWith(".bmp")) {
+			return EXTTYPE_BMP;
+		}
 		if (filename.endsWith(".7z") || filename.endsWith(".cb7")) {
 			return EXTTYPE_7Z;
 		}
@@ -391,6 +395,7 @@ public class FileData {
 			case EXTTYPE_AVIF:
 			case EXTTYPE_HEIF:
 			case EXTTYPE_JXL:
+			case EXTTYPE_BMP:
 				return true;
 			default:
 				return false;
@@ -508,6 +513,9 @@ public class FileData {
 		}
 		else if (extType == FileData.EXTTYPE_JXL) {
 			return "image/jxl";
+		}
+		else if (extType == FileData.EXTTYPE_BMP) {
+			return "image/bmp";
 		}
 		else {
 			return "application/octet-stream";
