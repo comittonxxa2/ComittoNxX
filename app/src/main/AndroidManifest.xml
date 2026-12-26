@@ -94,6 +94,7 @@
                 <data android:mimeType="image/avif" />
                 <data android:mimeType="image/heif" />
                 <data android:mimeType="image/jxl" />
+                <data android:mimeType="image/bmp" />
                 <!-- for text viewer -->
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/html" />
