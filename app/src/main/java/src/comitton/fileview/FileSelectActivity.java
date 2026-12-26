@@ -9147,7 +9147,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			// 生テキストからhttp(s)://で始まり画像拡張子を含むURLを強制抽出
 			if (rawPaths.isEmpty()) {
 				Logcat.v(logLevel, "セレクタで取得できなかったため、生HTMLからの正規表現抽出を試みます");
-				Pattern globalImgPattern = Pattern.compile("(?:https?:)?//[^\"'\\s<>]+\\.(?:jpg|jpeg|png|webp|gif|avif)(?:\\?[^\"'\\s<>]*)?", Pattern.CASE_INSENSITIVE);
+				Pattern globalImgPattern = Pattern.compile("(?:https?:)?//[^\"'\\s<>]+\\.(?:jpg|jpeg|png|webp|gif|avif|bmp)(?:\\?[^\"'\\s<>]*)?", Pattern.CASE_INSENSITIVE);
 				Matcher matcher = globalImgPattern.matcher(htmlText);
 				while (matcher.find()) {
 					addPathIfValid(rawPaths, matcher.group(0));
@@ -9372,7 +9372,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			}
 			// ローカル絶対パス・相対パスパターン
 			Pattern localImgPattern = Pattern.compile(
-				"(?:file://|[a-zA-Z]:[\\\\/]|/|[\\w\\.-]+[\\\\/])?[^\"'\\s<>]+\\.(?:jpg|jpeg|png|webp|gif|avif)(?:\\?[^\"'\\s<>]*)?", 
+				"(?:file://|[a-zA-Z]:[\\\\/]|/|[\\w\\.-]+[\\\\/])?[^\"'\\s<>]+\\.(?:jpg|jpeg|png|webp|gif|avif|bmp)(?:\\?[^\"'\\s<>]*)?", 
 				Pattern.CASE_INSENSITIVE
 			);
 			Matcher localMatcher = localImgPattern.matcher(textContent);
@@ -9409,7 +9409,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		int fragmentIndex = checkPathForExt.indexOf('#');
 		if (fragmentIndex != -1) checkPathForExt = checkPathForExt.substring(0, fragmentIndex);
 		String lowerExtPath = checkPathForExt.toLowerCase();
-		boolean isImageExtension = lowerExtPath.endsWith(".jpg") || lowerExtPath.endsWith(".jpeg") || lowerExtPath.endsWith(".png") || lowerExtPath.endsWith(".webp") || lowerExtPath.endsWith(".gif") || lowerExtPath.endsWith(".avif");
+		boolean isImageExtension = lowerExtPath.endsWith(".jpg") || lowerExtPath.endsWith(".jpeg") || lowerExtPath.endsWith(".png") || lowerExtPath.endsWith(".webp") || lowerExtPath.endsWith(".gif") || lowerExtPath.endsWith(".avif") || lowerExtPath.endsWith(".bmp");
 		return isImageExtension;
 	}
 	// コード重複を避けるためのヘルパーメソッド
