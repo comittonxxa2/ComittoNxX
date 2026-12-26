@@ -3753,7 +3753,6 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 									long term = mTouchPointTime[2] - mTouchPointTime[i - 1];
 									// Logcat.d(logLevel, "i=" + i + ", sx=" + sx +
 									// ", sy=" + sy + ", term=" + term);
-									Logcat.v(1, "mMomentMode=" + mMomentMode);
 									mImageView.momentiumStart(x, y, mScroll, sx, sy, (int) term, mMomentMode);
 								}
 							}

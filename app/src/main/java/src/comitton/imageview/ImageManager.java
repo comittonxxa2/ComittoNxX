@@ -560,7 +560,7 @@ public class ImageManager extends InputStream implements Runnable {
 			// テキストの解析
 			for (String part : parts) {
 				// ファイル名判定
-				if (part.matches("(?i).*\\.(jpg|jpeg|png|gif|webp|avif|heif|heic|jxl)$")) {
+				if (part.matches("(?i).*\\.(jpg|jpeg|png|gif|webp|avif|heif|heic|jxl|bmp)$")) {
 					extractedFileName[count] = part;
 				}
 				// 数値判定(ページ番号)
