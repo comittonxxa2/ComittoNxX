@@ -1195,6 +1195,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			// サーバー選択が有効だった場合
 			if (mServer.select(serverSelect)) {
 				mURI = mServer.getURI();
+				mPath = mServer.getPath();
 				setServerPortPassiveMode(mServer);
 			}
 		} else if (server != null && !server.isEmpty()) {
@@ -1202,6 +1203,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			if (mServer.select(server)) {
 				// サーバー名が有効だった場合
 				mURI = mServer.getURI();
+				mPath = mServer.getPath();
 				setServerPortPassiveMode(mServer);
 			} else {
 				// サーバー名が無効だった場合はファイルパスを空白にする
@@ -5707,6 +5709,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			items[5] = res.getString(R.string.lsort06);
 			items[6] = res.getString(R.string.lsort07);
 			items[7] = res.getString(R.string.lsort08);
+			ListDialog.setDisplayScale(100);
 			mListDialog = new ListDialog(this, R.style.MyDialog, title, items, mSortMode - 1, new ListSelectListener() {
 				@Override
 				public void onSelectItem(int item) {
@@ -5752,6 +5755,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			else {
 				select = mSortType - (mSortType >= 2 ? 2 : 0);
 			}
+			ListDialog.setDisplayScale(100);
 			mListDialog = new ListDialog(this, R.style.MyDialog, title, items, select, new ListSelectListener() {
 				@Override
 				public void onSelectItem(int item) {
@@ -6056,6 +6060,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 				i++;
 			}
 		}
+		ListDialog.setDisplayScale(100);
 		mListDialog = new ListDialog(this, R.style.MyDialog, title, items, -1, new ListSelectListener() {
 			@SuppressWarnings("deprecation")
 			@Override
@@ -6227,6 +6232,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		if (listtype == RecordList.TYPE_DIRECTORY) {
 			String[] items = new String[1];
 			items[0] = res.getString(R.string.bm02);
+			ListDialog.setDisplayScale(100);
 			mListDialog = new ListDialog(this, R.style.MyDialog, title, items, -1, new ListSelectListener() {
 				@Override
 				public void onSelectItem(int item) {
@@ -6274,6 +6280,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			items[0] = res.getString(R.string.bm00);
 			items[1] = res.getString(R.string.bm01);
 			items[2] = res.getString(listtype == RecordList.TYPE_HISTORY ? R.string.bm02History : R.string.bm02);
+			ListDialog.setDisplayScale(100);
 			mListDialog = new ListDialog(this, R.style.MyDialog, title, items, -1, new ListSelectListener() {
 				@Override
 				public void onSelectItem(int item) {
@@ -6336,6 +6343,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		final String[] items = { siori0, siori1, siori2, siori3 };
 
 		String title = res.getString(R.string.sioriTitle);
+		ListDialog.setDisplayScale(100);
 		mListDialog = new ListDialog(this, R.style.MyDialog, title, items, -1, new ListSelectListener() {
 			@Override
 			public void onSelectItem(int item) {
@@ -6661,6 +6669,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		items[3] = res.getString(R.string.listmode03);
 		int select = 0;
 		select = (mListMode == FileListArea.LISTMODE_LIST ? 0 : 2) + (mThumbnail ? 0 : 1);
+		ListDialog.setDisplayScale(100);
 		mListDialog = new ListDialog(this, R.style.MyDialog, title, items, select, new ListSelectListener() {
 			public void onSelectItem(int pos) {
 				boolean isChange = false;
@@ -7440,6 +7449,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		}
 		final String[] items = itemList.toArray(new String[0]);
 
+		ListDialog.setDisplayScale(100);
 		mListDialog = new ListDialog(this, R.style.MyDialog, res.getString(R.string.listname07), items, -1, new ListSelectListener() {
 			@Override
 			public void onSelectItem(int item) {
@@ -7572,6 +7582,7 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 			itemList.add(res.getString(R.string.libraryMenuDeleteSmb)); // SMBから削除
 		}
 		final String[] items = itemList.toArray(new String[0]);
+		ListDialog.setDisplayScale(100);
 		mListDialog = new ListDialog(this, R.style.MyDialog, target.title, items, -1, new ListSelectListener() {
 			@Override
 			public void onSelectItem(int item) {
@@ -11772,6 +11783,8 @@ public class FileSelectActivity extends AppCompatActivity implements OnTouchList
 		bigData.mNavigationAreaRange = (int)(mActivity.getResources().getDisplayMetrics().density * SetImageTextDetailActivity.getNavigationArea(sharedPreferences));
 		bigData.mCornerTouchLimitEnable = SetEpubActivity.getCornerTouchLimitEnable(sharedPreferences);
 		bigData.mCornerTouchHLimit = SetEpubActivity.getCornerTouchHLimit(sharedPreferences);
+		bigData.mDisplayScale = (SetEpubActivity.getImageDialogDisplayScaleEnable(sharedPreferences)) ? SetEpubActivity.getImageDialogDisplayScale(sharedPreferences) + 50 : 100;
+		bigData.mDisplayScaleEnable = SetEpubActivity.getImageDialogDisplayScaleEnable(sharedPreferences);
 		// JSON(文字列)に変換
 		jsonEpubWebviewString = new Gson().toJson(bigData);
 	}
