@@ -425,6 +425,18 @@
             android:negativeButtonText="@null"
             android:summary="dummy"
             android:title="The grace period before the page-loading dialog appears" />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="ImageDialogDisplayScaleEnable"
+            android:summary="Check this box to change the text display scale."
+            android:title="Enable changing the text display scale for pull-down menus(*)" />
+        <src.comitton.config.seekbar.ImageDialogDisplayScaleSeekbar
+            android:dialogMessage="Display magnification (percentage)"
+            android:dialogTitle="Display scale for text in pull-down menus"
+            android:key="ImageDialogDisplayScale"
+            android:negativeButtonText="@null"
+            android:summary="dummy"
+            android:title="Display scale for text in pull-down menus(*)" />
     </src.comitton.config.ButtonPreferenceCategory>
     <PreferenceCategory android:title="Help" >
         <PreferenceScreen
