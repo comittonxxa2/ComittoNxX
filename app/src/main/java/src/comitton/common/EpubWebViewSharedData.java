@@ -70,6 +70,8 @@ public class EpubWebViewSharedData{
 	public int mNavigationAreaRange;
 	public boolean mCornerTouchLimitEnable;
 	public int mCornerTouchHLimit;
+	public int mDisplayScale;
+	public boolean mDisplayScaleEnable;
 
 	public EpubWebViewSharedData() {}
 }

@@ -1097,6 +1097,8 @@ public class DEF {
 	public static final String KEY_ARCHIVEPASSWORDICON = "ArchivePasswordIcon";
 
 	public static final String KEY_IMAGEDIALOGSTARTTIME = "ImageDialogStartTime";
+	public static final String KEY_IMAGEDIALOGDISPLAYSCALE = "ImageDialogDisplayScale";
+	public static final String KEY_IMAGEDIALOGDISPLAYSCALEENABLE = "ImageDialogDisplayScaleEnable";
 
 	// プロファイル設定
 	public static final String KEY_PROFILE_WORD_01 = "Profile1";
@@ -1955,6 +1957,9 @@ public class DEF {
 
 	public static final int DEFAULT_IMAGEDIALOGSTARTTIME = 3;
 	public static final int MAX_IMAGEDIALOGSTARTTIME = 100;
+
+	public static final int DEFAULT_IMAGEDIALOGDISPLAYSCALE = 50;
+	public static final int MAX_IMAGEDIALOGDISPLAYSCALE = 50;
 
 	// テキストビュワー設定
 	public static final String KEY_TX_INISCALE = "txIniScale";
@@ -4080,6 +4085,10 @@ public class DEF {
 
 	static public String getTileThumbRatioStr(int val) {
 		return String.valueOf(val * 5 + 5) + "%";
+	}
+
+	static public String getImageDialogRatioStr(int val) {
+		return String.valueOf(val + 50) + "%";
 	}
 
 	// 2バイト数値取得
