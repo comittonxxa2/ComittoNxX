@@ -780,6 +780,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 	private String[] mCurrentTooltipLabels;
 	private DelayedProgressHelper mProgressHelper;
 	private int mImageDialogStartTime;
+	private int mDisplayScale;
 
 	private static void RotateMain(AppCompatActivity activity, int orientation, int viewrota) {
 		if (orientation == OrientationEventListener.ORIENTATION_UNKNOWN) {
@@ -5133,6 +5134,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			default:
 				return;
 		}
+		ListDialog.setDisplayScale(mDisplayScale);
 		mListDialog = new ListDialog(this, R.style.MyDialog, title, items, selIndex, new ListSelectListener() {
 			@Override
 			public void onSelectItem(int index) {
@@ -5857,6 +5859,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			setAutoPlay(false);
 		}
 
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, true, this);
 
@@ -6095,6 +6098,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			return;
 		}
 
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, true, this);
 
@@ -6153,6 +6157,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			Toast.makeText(this, R.string.contentsNotFound, Toast.LENGTH_SHORT).show();
 			return;
 		}
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, true, this);
 		// 目次の選択のタイトルを追加
@@ -7367,6 +7372,7 @@ public class ImageActivity extends AppCompatActivity implements  GestureDetector
 			mCornerTouchLimitEnable = SetImageActivity.getCornerTouchLimitEnable(sharedPreferences);
 			mCornerTouchHLimit = SetImageActivity.getCornerTouchHLimit(sharedPreferences);
 			mImageDialogStartTime = SetImageActivity.getImageDialogStart(sharedPreferences);
+			mDisplayScale = (SetImageActivity.getImageDialogDisplayScaleEnable(sharedPreferences)) ? SetImageActivity.getImageDialogDisplayScale(sharedPreferences) + 50 : 100;
 		}
 		catch (Exception e) {
 			Logcat.e(logLevel, "error.");
