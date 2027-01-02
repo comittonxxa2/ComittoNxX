@@ -97,7 +97,7 @@ typedef struct imagedata {
 } IMAGEDATA;
 
 typedef struct buff_manage {
-	short		Page;
+	int			Page;
 	char		Type;
 	char		Half;
 	long		Size;
