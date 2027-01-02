@@ -697,6 +697,7 @@ public class ExpandActivity extends AppCompatActivity implements Handler.Callbac
 				items = java.util.Arrays.copyOf(items, i);
 			}
 
+			ListDialog.setDisplayScale(100);
 			mListDialog = new ListDialog(mActivity, R.style.MyDialog, res.getString(R.string.opeTitle), items, -1, new ListDialog.ListSelectListener() {
 				public void onSelectItem(int pos) {
 					int logLevel = Logcat.LOG_LEVEL_WARN;
