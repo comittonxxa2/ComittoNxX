@@ -519,6 +519,8 @@ public class EpubWebViewActivity extends AppCompatActivity implements GestureDet
 	private int mCornerTouchHLimit;
 	private boolean isEdgeTouch = false;
 	private boolean mLongtap = false;
+	private int mDisplayScale;
+	private boolean mDisplayScaleEnable;
 
 	public class PageMetadata {
 		// 判定項目
@@ -1819,6 +1821,7 @@ public class EpubWebViewActivity extends AppCompatActivity implements GestureDet
 
 	// メニューを開く
 	private void openChapterMenu() {
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, true, false, false, true, this);
 
@@ -1860,6 +1863,7 @@ public class EpubWebViewActivity extends AppCompatActivity implements GestureDet
 
 	// メニューを開く
 	private void openMenu() {
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, true, this);
 
@@ -3173,6 +3177,7 @@ public class EpubWebViewActivity extends AppCompatActivity implements GestureDet
 			default:
 				return;
 		}
+		ListDialog.setDisplayScale(mDisplayScale);
 		mListDialog = new ListDialog(this, R.style.MyDialog, title, items, selIndex, new ListDialog.ListSelectListener() {
 			@Override
 			public void onSelectItem(int index) {
@@ -3445,7 +3450,7 @@ public class EpubWebViewActivity extends AppCompatActivity implements GestureDet
 		if (mEpubWebViewConfigDialog != null) {
 			return;
 		}
-		mEpubWebViewConfigDialog = new EpubWebViewConfigDialog(this, R.style.MyDialog, false, this);
+		mEpubWebViewConfigDialog = new EpubWebViewConfigDialog(this, R.style.MyDialog, false, this, mDisplayScale, mDisplayScaleEnable);
 
 		mEpubWebViewConfigDialog.setConfig(mFontText, mFontBody, mFontInfo, mMarginW, mMarginH, mScaleValiable, false);
 		mEpubWebViewConfigDialog.setTextConfigListner(new EpubWebViewConfigDialog.EpubWebViewConfigListenerInterface() {
@@ -3517,7 +3522,8 @@ public class EpubWebViewActivity extends AppCompatActivity implements GestureDet
 			Toast.makeText(this, R.string.bmNotFound, Toast.LENGTH_SHORT).show();
 			return;
 		}
-			Resources res = getResources();
+		TabDialogFragment.setDisplayScale(mDisplayScale);
+		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, false, this);
 		// ブックマーク選択
 		mMenuDialog.addSection(res.getString(R.string.selBookmarkMenu));
@@ -3856,6 +3862,8 @@ public class EpubWebViewActivity extends AppCompatActivity implements GestureDet
 			mNavigationAreaRange = bigData.mNavigationAreaRange;
 			mCornerTouchLimitEnable = bigData.mCornerTouchLimitEnable;
 			mCornerTouchHLimit = bigData.mCornerTouchHLimit;
+			mDisplayScale = bigData.mDisplayScale;
+			mDisplayScaleEnable = bigData.mDisplayScaleEnable;
 		}
 		if (mSdkVersion >= 19) {
 			// KitKat以降のみ設定読み込み

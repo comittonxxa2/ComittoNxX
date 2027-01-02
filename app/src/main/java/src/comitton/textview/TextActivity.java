@@ -383,6 +383,7 @@ public class TextActivity extends AppCompatActivity implements GestureDetector.O
 	private boolean mDisableTextInfo;
 	private boolean mCornerTouchLimitEnable;
 	private int mCornerTouchHLimit;
+	private int mDisplayScale;
 
 	/**
 	 * ImageManager/TextManagerの構築とテキスト整形(formatTextFile経由でのファイル読み込みを含む)を
@@ -2620,6 +2621,7 @@ public class TextActivity extends AppCompatActivity implements GestureDetector.O
 			default:
 				return;
 		}
+		ListDialog.setDisplayScale(mDisplayScale);
 		mListDialog = new ListDialog(this, R.style.MyDialog, title, items, selIndex, new ListSelectListener() {
 			@Override
 			public void onSelectItem(int index) {
@@ -2794,6 +2796,7 @@ public class TextActivity extends AppCompatActivity implements GestureDetector.O
 			return;
 		}
 
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 //		setOptionMenu(menu);
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, true, this);
@@ -2862,7 +2865,8 @@ public class TextActivity extends AppCompatActivity implements GestureDetector.O
 			Toast.makeText(this, R.string.bmNotFound, Toast.LENGTH_SHORT).show();
 			return;
 		}
-			Resources res = getResources();
+		TabDialogFragment.setDisplayScale(mDisplayScale);
+		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, false, this);
 
 		// ブックマーク選択
@@ -2900,6 +2904,7 @@ public class TextActivity extends AppCompatActivity implements GestureDetector.O
 			return;
 		}
 
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, true, false, false, true, this);
 
@@ -2983,6 +2988,7 @@ public class TextActivity extends AppCompatActivity implements GestureDetector.O
 			return;
 		}
 
+		TabDialogFragment.setDisplayScale(mDisplayScale);
 		Resources res = getResources();
 		mMenuDialog = new TabDialogFragment(this, R.style.MyDialog, false, true, this);
 
@@ -3747,6 +3753,7 @@ public class TextActivity extends AppCompatActivity implements GestureDetector.O
 		mNavigationAreaRange = (int)(getResources().getDisplayMetrics().density * SetImageTextDetailActivity.getNavigationArea(sharedPreferences));
 		mCornerTouchLimitEnable = SetTextActivity.getCornerTouchLimitEnable(sharedPreferences);
 		mCornerTouchHLimit = SetTextActivity.getCornerTouchHLimit(sharedPreferences);
+		mDisplayScale = (SetTextActivity.getImageDialogDisplayScaleEnable(sharedPreferences)) ? SetTextActivity.getImageDialogDisplayScale(sharedPreferences) + 50 : 100;
 	}
 
 	private void setConfig() {
