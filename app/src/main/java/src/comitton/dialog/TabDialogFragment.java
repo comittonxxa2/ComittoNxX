@@ -54,6 +54,7 @@ public class TabDialogFragment extends ImmersiveDialogFragment implements View.O
     protected int mWidth;
     protected int mHeight;
     private float mScale;
+    private static float mDispScale = 1.0f;
     private boolean mSelected;
     private boolean mIsClose;
 
@@ -105,8 +106,8 @@ public class TabDialogFragment extends ImmersiveDialogFragment implements View.O
         mWide = wide;
 
         mScale = mActivity.getResources().getDisplayMetrics().scaledDensity;
-        title_txtsize = (int) (18 * mScale);
-        item_txtsize = (int) (20 * mScale);
+        title_txtsize = (int) (18 * mDispScale * mScale);
+        item_txtsize = (int) (20 * mDispScale * mScale);
 
         mSelected = false;
         mListener = listener;
@@ -364,4 +365,9 @@ public class TabDialogFragment extends ImmersiveDialogFragment implements View.O
             return mScrollView;
         }
     }
+
+    public static void setDisplayScale(int displayscale) {
+        mDispScale = (float)displayscale / 100;
+    }
+
 }

@@ -12,6 +12,7 @@ import android.content.DialogInterface;
 import android.content.DialogInterface.OnDismissListener;
 import android.content.res.Resources;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -71,9 +72,19 @@ public class EpubWebViewConfigDialog extends TabDialogFragment implements OnClic
 	private String mDotUnitStr;
 	private String mSpSrngStr;
 
+	private View mFilterView;
+	protected View mFooterView;
+	private float mDisplayScale;
+	private int mDisplayScaleInt;
+	private boolean mDisplayScaleEnable;
+
 	private boolean mFontTextEnable;
 
-	public EpubWebViewConfigDialog(AppCompatActivity activity, @StyleRes int themeResId, boolean isclose, MenuDialog.MenuSelectListener listener) {
+	private static final float BASE_BODY_TEXT_SP      = 14f;
+	private static final float BASE_BODY_BUTTON_SP    = 17f;
+	private static final float BASE_FOOTER_CHECK_SP   = 16f;
+
+	public EpubWebViewConfigDialog(AppCompatActivity activity, @StyleRes int themeResId, boolean isclose, MenuDialog.MenuSelectListener listener, int displayScale, boolean displayScaleEnable) {
 		super(activity, themeResId, isclose, false, false, true, listener);
 
 		Resources res = mActivity.getResources();
@@ -84,10 +95,21 @@ public class EpubWebViewConfigDialog extends TabDialogFragment implements OnClic
 
 		int nItem;
 
+		mDisplayScaleEnable = displayScaleEnable;
+		mDisplayScaleInt = displayScale;
+		mDisplayScale = (float)mDisplayScaleInt / 100;
 		LayoutInflater inflater = LayoutInflater.from(mActivity);
 
 		addSection(res.getString(R.string.txtConfFormat));
-		addItem(inflater.inflate(R.layout.epubwebviewconfig_format, null, false));
+		if (!mDisplayScaleEnable) {
+			addItem(inflater.inflate(R.layout.epubwebviewconfig_format, null, false));
+		}
+		else {
+			float s = Math.max(0.5f, mDisplayScale);
+			mFilterView = inflater.inflate(R.layout.epubwebviewconfig_format, null, false);
+			addItem(mFilterView);
+			applyTextStyle(mFilterView, BASE_BODY_TEXT_SP * s, BASE_BODY_BUTTON_SP * s);
+		}
 
 	}
 
@@ -109,16 +131,37 @@ public class EpubWebViewConfigDialog extends TabDialogFragment implements OnClic
 		Resources res = mActivity.getResources();
 		addHeader(res.getString(R.string.txtConfMenu));
 
-		LinearLayout footer = (LinearLayout)inflater.inflate(R.layout.imagetextconfig_footer, null, false);
-		footer.setBackgroundColor(0x80000000);
-		// Android 5.1でテキストの色がおかしかったので暫定
-		((CheckBox)footer.findViewById(R.id.chk_save)).setTextAppearance(mActivity, mThemeResId);
-		addFooter(footer);
+		if (!mDisplayScaleEnable) {
+			LinearLayout footer = (LinearLayout)inflater.inflate(R.layout.imagetextconfig_footer, null, false);
+			footer.setBackgroundColor(0x80000000);
+			// Android 5.1でテキストの色がおかしかったので暫定
+			((CheckBox)footer.findViewById(R.id.chk_save)).setTextAppearance(mActivity, mThemeResId);
+			addFooter(footer);
+		}
+		else {
+			inflater.inflate(R.layout.imagetextconfig_footer, mFooter, true);
+			LinearLayout footer = mFooter.findViewById(R.id.footer);
+			mFooterView = footer;
+			if (footer != null) {
+				footer.setBackgroundColor(0x80000000);
+				CheckBox chkSave = footer.findViewById(R.id.chk_save);
+				if (chkSave != null) {
+					// Android 5.1 暫定対応: setTextAppearance 後に textSize を上書きする
+					chkSave.setTextAppearance(mActivity, mThemeResId);
+					chkSave.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8f);
+				}
+			}
+		}
 
 		mChkIsSave = (CheckBox) mView.findViewById(R.id.chk_save);
 
 		mChkIsSave.setChecked(mIsSave);
 
+		if (mDisplayScaleEnable) {
+			float s = Math.max(0.5f, mDisplayScale);
+			// ダイアログ生成後、または onStart() / 表示更新時に呼び出す
+			applyFooterStyle(BASE_FOOTER_CHECK_SP * s);
+		}
 		for( int i = 0; i < mViewArray.size(); ++i) {
 			mTxtFontText = mTxtFontText != null ? mTxtFontText : (TextView) mViewArray.get(i).findViewById(R.id.label_fontepubtext);
 			mTxtFontBody = mTxtFontBody != null ? mTxtFontBody : (TextView) mViewArray.get(i).findViewById(R.id.label_fontepubbody);
@@ -285,4 +328,106 @@ public class EpubWebViewConfigDialog extends TabDialogFragment implements OnClic
 		// シークバーのトラッキング終了
 		return;
 	}
+
+	// レイアウト内の文字サイズ・余白を再帰的に変更する
+	public void applyTextStyle(View root, float labelSp, float buttonSp) {
+		if (root == null) return;
+
+		if (root instanceof Button) {
+			Button btn = (Button) root;
+			btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, buttonSp);
+		}
+		else if (root instanceof TextView) {
+			// CheckBox, RadioButton, TextView をまとめて処理
+			TextView tv = (TextView) root;
+			tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, labelSp);
+		}
+
+		if (root instanceof ViewGroup) {
+			ViewGroup group = (ViewGroup) root;
+			for (int i = 0; i < group.getChildCount(); i++) {
+				applyTextStyle(group.getChildAt(i), labelSp, buttonSp);
+			}
+		}
+	}
+
+	// フッター内の文字サイズ・ボタン幅/縦幅・背景色などをまとめて変更する
+	public void applyFooterStyle(float checkBoxSp) {
+		View root = (mFooterView != null) ? mFooterView : mFooter;
+		if (root == null) return;
+
+		CheckBox chkSave = root.findViewById(R.id.chk_save);
+		if (chkSave != null && checkBoxSp > 0f) {
+			chkSave.setTextSize(TypedValue.COMPLEX_UNIT_SP, checkBoxSp);
+			float s = Math.max(0.5f, mDisplayScale);
+			applyCompoundButtonScale(chkSave, s);
+		}
+	}
+
+	private final java.util.WeakHashMap<android.widget.CompoundButton, android.graphics.drawable.Drawable> mOrigButtonDrawables = new java.util.WeakHashMap<>();
+	private void applyCompoundButtonScale(android.widget.CompoundButton button, float scale) {
+		if (button == null) return;
+
+		android.graphics.drawable.Drawable base = mOrigButtonDrawables.get(button);
+		if (base == null) {
+			base = androidx.core.widget.CompoundButtonCompat.getButtonDrawable(button);
+			if (base == null) return;
+			base = base.mutate();
+			mOrigButtonDrawables.put(button, base);
+		}
+
+		int origW = base.getIntrinsicWidth();
+		int origH = base.getIntrinsicHeight();
+		if (origW <= 0 || origH <= 0) return;
+
+		int targetW = Math.max(1, Math.round(origW * scale));
+		int targetH = Math.max(1, Math.round(origH * scale));
+
+		android.graphics.drawable.Drawable scaled = new ScaledButtonDrawable(base, targetW, targetH);
+		button.setButtonDrawable(scaled);
+
+		int extraPad = Math.max(0, targetW - origW);
+		button.setPadding(
+			Math.max(button.getPaddingLeft(), extraPad / 2),
+			button.getPaddingTop(),
+			button.getPaddingRight(),
+			button.getPaddingBottom()
+		);
+	}
+
+	private static final class ScaledButtonDrawable extends android.graphics.drawable.DrawableWrapper {
+		private final int width;
+		private final int height;
+
+		ScaledButtonDrawable(android.graphics.drawable.Drawable dr, int width, int height) {
+			super(dr);
+			this.width = width;
+			this.height = height;
+		}
+
+		@Override
+		public int getIntrinsicWidth() {
+			return width;
+		}
+
+		@Override
+		public int getIntrinsicHeight() {
+			return height;
+		}
+
+		@Override
+		public void draw(android.graphics.Canvas canvas) {
+			android.graphics.drawable.Drawable dr = getDrawable();
+			if (dr == null) return;
+			android.graphics.Rect bounds = getBounds();
+			int save = canvas.save();
+			float sx = (float) bounds.width() / Math.max(1, dr.getIntrinsicWidth());
+			float sy = (float) bounds.height() / Math.max(1, dr.getIntrinsicHeight());
+			canvas.scale(sx, sy, bounds.left, bounds.top);
+			dr.setBounds(0, 0, dr.getIntrinsicWidth(), dr.getIntrinsicHeight());
+			dr.draw(canvas);
+			canvas.restoreToCount(save);
+		}
+	}
+
 }

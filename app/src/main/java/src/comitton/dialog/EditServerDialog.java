@@ -333,6 +333,7 @@ public class EditServerDialog extends ImmersiveDialog implements OnClickListener
 			default:
 				return;
 		}
+		ListDialog.setDisplayScale(100);
 		mListDialog = new ListDialog(mActivity, R.style.MyDialog, title, items, selIndex, new ListDialog.ListSelectListener() {
 			@Override
 			public void onSelectItem(int index) {

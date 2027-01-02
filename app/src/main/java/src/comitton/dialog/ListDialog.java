@@ -45,6 +45,7 @@ public class ListDialog extends ImmersiveDialog implements OnClickListener, OnIt
 	private final int mSelect;
 
 	private ItemArrayAdapter mItemArrayAdapter;
+	private static float mDispScale = 1.0f;
 
 	public ListDialog(AppCompatActivity activity, @StyleRes int themeResId, String title, String[] items, int select, ListSelectListener listener) {
 		super(activity, themeResId);
@@ -128,8 +129,8 @@ public class ListDialog extends ImmersiveDialog implements OnClickListener, OnIt
 			TextView textview;
 			if(view == null) {
 				Context context = getContext();
-				int margin1 = (int)(10 * mScale);
-				int margin2 = (int)(18 * mScale);
+				int margin1 = (int)(10 * mScale * mDispScale);
+				int margin2 = (int)(18 * mScale * mDispScale);
 				// レイアウト
 				LinearLayout layout = new LinearLayout( context );
 				layout.setBackgroundColor(0);
@@ -138,7 +139,7 @@ public class ListDialog extends ImmersiveDialog implements OnClickListener, OnIt
 				textview = new TextView(context);
 				textview.setTag("text");
 				textview.setPadding(margin1, margin2, 0, margin2);
-				textview.setTextSize(18);
+				textview.setTextSize(18 * mDispScale);
 				textview.setGravity(Gravity.CENTER);
 				layout.addView(textview);
 			}
@@ -184,5 +185,8 @@ public class ListDialog extends ImmersiveDialog implements OnClickListener, OnIt
 	    // メニュー選択された
 	    public void onSelectItem(int pos);
 	    public void onClose();
+	}
+	public static void setDisplayScale(int displayscale) {
+		mDispScale = (float)displayscale / 100;
 	}
 }

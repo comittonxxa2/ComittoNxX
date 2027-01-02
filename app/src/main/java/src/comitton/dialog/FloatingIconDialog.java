@@ -13,6 +13,7 @@ import src.comitton.imageview.MyImageView;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.DialogInterface.OnDismissListener;
 import android.content.SharedPreferences;
@@ -21,6 +22,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Message;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -36,6 +38,7 @@ import android.view.View.OnClickListener;
 import androidx.annotation.StyleRes;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.FragmentActivity;
+import androidx.preference.PreferenceManager;
 
 @SuppressLint("NewApi")
 public class FloatingIconDialog extends TabDialogFragment implements OnClickListener, OnDismissListener, OnSeekBarChangeListener {
@@ -102,9 +105,21 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 	private String[] mDirectionModeItems;
 	private String[] mWrapDirectionItems;
 
+	private View mFilterView;
+
 	private int mSelectMode;
 	private AppCompatActivity mActivity;
 	private Handler mHandler;
+
+	private float mDisplayScale;
+	private int mDisplayScaleInt;
+	private boolean mDisplayScaleEnable;
+
+	private static final float BASE_BODY_TEXT_SP      = 14f;
+	private static final float BASE_BODY_BUTTON_SP    = 17f;
+	private static final float BASE_FOOTER_CHECK_SP   = 16f;
+
+	private static final int   BASE_OTHER_BTN_H_DP    = 48;
 
 	private static final int[] Direction =
 		{ R.string.floatingicondir00
@@ -125,6 +140,10 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 
 		int nItem;
 
+		SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(activity);
+		mDisplayScaleEnable = SetImageActivity.getImageDialogDisplayScaleEnable(sharedPreferences);
+		mDisplayScaleInt = (mDisplayScaleEnable) ? SetImageActivity.getImageDialogDisplayScale(sharedPreferences) + 50 : 100;
+		mDisplayScale = (float)mDisplayScaleInt / 100;
 		// 向きの設定
 		mDirectionModeTitle = res.getString(R.string.directionfloatingicon);
 		mWrapDirectionTitle = res.getString(R.string.wrapdirectionfloatingicon);
@@ -142,7 +161,16 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 		LayoutInflater inflater = LayoutInflater.from(mActivity);
 
 		addSection(res.getString(R.string.FloatingIconSettingMenu));
-		addItem(inflater.inflate(R.layout.floatingiconconfig, null, false));
+		if (!mDisplayScaleEnable) {
+			addItem(inflater.inflate(R.layout.floatingiconconfig, null, false));
+		}
+		else {
+			float s = Math.max(0.5f, mDisplayScale);
+			mFilterView = inflater.inflate(R.layout.floatingiconconfig, null, false);
+			addItem(mFilterView);
+			applyTextStyle(mFilterView, BASE_BODY_TEXT_SP * s, BASE_BODY_BUTTON_SP * s);
+			applyOtherViewButtonScale(mFilterView, s);
+		}
 	}
 
 	public void setConfig(int directionmode, int size, int horizontal, int vertical, int transparency, boolean enable, boolean bargrip, boolean wrap, int wrapdirection, boolean toolchip) {
@@ -351,6 +379,7 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 			default:
 				return;
 		}
+		ListDialog.setDisplayScale(mDisplayScaleInt);
 		mListDialog = new ListDialog(mActivity, R.style.MyDialog, title, items, selIndex, new ListSelectListener() {
 			@Override
 			public void onSelectItem(int index) {
@@ -505,5 +534,148 @@ public class FloatingIconDialog extends TabDialogFragment implements OnClickList
 	public void onStopTrackingTouch(SeekBar seekBar) {
 		// シークバーのトラッキング終了
 		return;
+	}
+
+	// レイアウト内の文字サイズ・余白を再帰的に変更する
+	public void applyTextStyle(View root, float labelSp, float buttonSp) {
+		if (root == null) return;
+
+		if (root instanceof CheckBox) {
+			// CheckBox 固有の調整
+			CheckBox cb = (CheckBox) root;
+			cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, buttonSp);
+			float s = Math.max(0.5f, mDisplayScale);
+			applyCompoundButtonScale(cb, s);
+		}
+		else if (root instanceof Button) {
+			Button btn = (Button) root;
+			btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, buttonSp);
+		}
+		else if (root instanceof TextView) {
+			TextView tv = (TextView) root;
+			tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, labelSp);
+		}
+
+		if (root instanceof ViewGroup) {
+			ViewGroup group = (ViewGroup) root;
+			for (int i = 0; i < group.getChildCount(); i++) {
+				applyTextStyle(group.getChildAt(i), labelSp, buttonSp);
+			}
+		}
+	}
+
+	private void applyOtherViewButtonScale(View root, float s) {
+		if (root == null) return;
+
+		int fullBtnHeightPx = dpToPx(root.getContext(), Math.round(BASE_OTHER_BTN_H_DP * (s / 2 + 0.5f)));
+		float fullBtnSp = BASE_BODY_BUTTON_SP * s;
+
+		int[] fullBtnIds = {
+			R.id.btn_editfloatingicon,
+			R.id.btn_directionfloatingicon,
+			R.id.btn_cursorfloatingicon,
+			R.id.btn_wrapdirectionfloatingicon
+		};
+
+		for (int id : fullBtnIds) {
+			Button btn = root.findViewById(id);
+			if (btn == null) continue;
+			btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, fullBtnSp);
+			btn.setGravity(android.view.Gravity.CENTER);
+			btn.setMinimumHeight(fullBtnHeightPx);
+			ViewGroup.LayoutParams lp = btn.getLayoutParams();
+			if (lp != null) {
+				lp.height = fullBtnHeightPx;
+				btn.setLayoutParams(lp);
+			}
+		}
+		// レイアウト確定後に再反映(テーマ/ダイアログ側の再計測対策)
+		root.post(() -> {
+			for (int id : fullBtnIds) {
+				Button btn = root.findViewById(id);
+				if (btn != null) {
+					btn.setMinimumHeight(fullBtnHeightPx);
+					btn.requestLayout();
+				}
+			}
+		});
+	}
+
+	public void setItemTextSizeSp(int viewId, float sp) {
+		if (mFilterView == null) return;
+		View target = mFilterView.findViewById(viewId);
+		if (target instanceof TextView) {
+			((TextView) target).setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+		}
+	}
+
+	private final java.util.WeakHashMap<android.widget.CompoundButton, android.graphics.drawable.Drawable> mOrigButtonDrawables = new java.util.WeakHashMap<>();
+	private void applyCompoundButtonScale(android.widget.CompoundButton button, float scale) {
+		if (button == null) return;
+
+		android.graphics.drawable.Drawable base = mOrigButtonDrawables.get(button);
+		if (base == null) {
+			base = androidx.core.widget.CompoundButtonCompat.getButtonDrawable(button);
+			if (base == null) return;
+			base = base.mutate();
+			mOrigButtonDrawables.put(button, base);
+		}
+
+		int origW = base.getIntrinsicWidth();
+		int origH = base.getIntrinsicHeight();
+		if (origW <= 0 || origH <= 0) return;
+
+		int targetW = Math.max(1, Math.round(origW * scale));
+		int targetH = Math.max(1, Math.round(origH * scale));
+
+		android.graphics.drawable.Drawable scaled = new ScaledButtonDrawable(base, targetW, targetH);
+		button.setButtonDrawable(scaled);
+
+		int extraPad = Math.max(0, targetW - origW);
+		button.setPadding(
+			Math.max(button.getPaddingLeft(), extraPad / 2),
+			button.getPaddingTop(),
+			button.getPaddingRight(),
+			button.getPaddingBottom()
+		);
+	}
+
+	private static final class ScaledButtonDrawable extends android.graphics.drawable.DrawableWrapper {
+		private final int width;
+		private final int height;
+
+		ScaledButtonDrawable(android.graphics.drawable.Drawable dr, int width, int height) {
+			super(dr);
+			this.width = width;
+			this.height = height;
+		}
+
+		@Override
+		public int getIntrinsicWidth() {
+			return width;
+		}
+
+		@Override
+		public int getIntrinsicHeight() {
+			return height;
+		}
+
+		@Override
+		public void draw(android.graphics.Canvas canvas) {
+			android.graphics.drawable.Drawable dr = getDrawable();
+			if (dr == null) return;
+			android.graphics.Rect bounds = getBounds();
+			int save = canvas.save();
+			float sx = (float) bounds.width() / Math.max(1, dr.getIntrinsicWidth());
+			float sy = (float) bounds.height() / Math.max(1, dr.getIntrinsicHeight());
+			canvas.scale(sx, sy, bounds.left, bounds.top);
+			dr.setBounds(0, 0, dr.getIntrinsicWidth(), dr.getIntrinsicHeight());
+			dr.draw(canvas);
+			canvas.restoreToCount(save);
+		}
+	}
+
+	private int dpToPx(Context context, int dp) {
+		return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, context.getResources().getDisplayMetrics()));
 	}
 }

@@ -1,6 +1,8 @@
 package src.comitton.dialog;
 
+import java.util.ArrayList;
 import java.util.EventListener;
+import java.util.List;
 
 import src.comitton.common.DEF;
 import src.comitton.common.ExternalFilterData;
@@ -15,14 +17,18 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.DialogInterface.OnDismissListener;
+import android.content.SharedPreferences;
 import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.widget.AdapterView;
+import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
@@ -31,6 +37,7 @@ import android.widget.RadioGroup;
 import android.widget.RadioButton;
 import android.widget.SeekBar;
 import android.widget.SeekBar.OnSeekBarChangeListener;
+import android.widget.SpinnerAdapter;
 import android.widget.TextView;
 import android.widget.Spinner;
 import android.view.View.OnClickListener;
@@ -38,6 +45,7 @@ import android.view.View.OnClickListener;
 import androidx.annotation.StyleRes;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.FragmentActivity;
+import androidx.preference.PreferenceManager;
 
 @SuppressLint("NewApi")
 public class ImageConfigDialog extends TabDialogFragment implements OnClickListener, OnDismissListener, OnSeekBarChangeListener {
@@ -256,15 +264,38 @@ public class ImageConfigDialog extends TabDialogFragment implements OnClickListe
 	private String[] mDisplayPositionItems;
 	private String[] mScrollDirectionItems;
 
+	private static final float BASE_BODY_TEXT_SP      = 14f;
+	private static final float BASE_BODY_CHECK_SP     = 17f;
+	private static final float BASE_BODY_RADIO_SP     = 14f;
+	private static final float BASE_BODY_BUTTON_SP    = 17f;
+	private static final float BASE_BODY_INIT_BUTTON_SP = 14f;
+	private static final float BASE_FOOTER_CHECK_SP   = 16f;
+	private static final float BASE_SPINNER_ITEM_SP   = 17f;
+	private static final float BASE_SPINNER_DD_SP     = 17f;
+
+	private static final int   BASE_FOOTER_BTN_H_DP   = 44;
+	private static final int   BASE_OTHER_BTN_H_DP    = 48;
+	private static final int   BASE_SPINNER_H_DP      = 36;
+	private static final int   BASE_SPINNER_DD_H_DP   = 36;
+
+	private View mFilterView;
+	private View mOtherView;
+	protected View mFooterView;
+
 	private int mSelectMode;
 	private int mCommandId;
 	private static int[] mKelvinRgb = { 100, 100, 100 };
 	private static float[] mGuided_eps_data = { 0.001f, 0.002f, 0.005f, 0.01f, 0.02f, 0.05f, 0.1f };
 	private final int SELECT_GUIDED_INIT = 3;
+	private AppCompatActivity mActivity;
+	private float mDisplayScale;
+	private int mDisplayScaleInt;
+	private boolean mDisplayScaleEnable;
 
 	public ImageConfigDialog(AppCompatActivity activity, @StyleRes int themeResId, int command_id, boolean isclose, MenuDialog.MenuSelectListener listener) {
 		super(activity, themeResId, isclose, false, false, true, listener);
 
+		mActivity = activity;
 		Resources res = activity.getResources();
 		mAutoStr = res.getString(R.string.auto);
 		mNoneStr = res.getString(R.string.none);
@@ -274,6 +305,10 @@ public class ImageConfigDialog extends TabDialogFragment implements OnClickListe
 
 		int nItem;
 
+		SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(activity);
+		mDisplayScaleEnable = SetImageActivity.getImageDialogDisplayScaleEnable(sharedPreferences);
+		mDisplayScaleInt = (mDisplayScaleEnable) ? SetImageActivity.getImageDialogDisplayScale(sharedPreferences) + 50 : 100;
+		mDisplayScale = (float)mDisplayScaleInt / 100;
 		// 画像補間法の選択肢設定
 		mAlgoModeTitle = res.getString(R.string.algoriMenu);
 		nItem = SetImageActivity.AlgoModeName.length;
@@ -333,12 +368,38 @@ public class ImageConfigDialog extends TabDialogFragment implements OnClickListe
 		LayoutInflater inflater = LayoutInflater.from(mActivity);
 
 		addSection(res.getString(R.string.imgConfFilter));
-		addItem(inflater.inflate(R.layout.imageconfig_filter, null, false));
+		if (!mDisplayScaleEnable) {
+			addItem(inflater.inflate(R.layout.imageconfig_filter, null, false));
+		}
+		else {
+			float s = Math.max(0.5f, mDisplayScale);
+			mFilterView = inflater.inflate(R.layout.imageconfig_filter, null, false);
+			addItem(mFilterView);
+			if (mFilterView != null) {
+				applyTextStyle(mFilterView, BASE_BODY_TEXT_SP * s, BASE_BODY_BUTTON_SP * s, BASE_BODY_CHECK_SP * s, BASE_BODY_RADIO_SP * s);
+				applyBodyButtonHeights(mFilterView, s);
+				applySpinnerScale(mFilterView, s);
+				applyInitButtonScale(mFilterView, s);
+			}
+		}
 
 		if (mCommandId == DEF.MENU_IMGCONF) {
 			addSection(res.getString(R.string.imgConfOther));
 		}
-		addItem(inflater.inflate(R.layout.imageconfig_other, null, false));
+		if (!mDisplayScaleEnable) {
+			addItem(inflater.inflate(R.layout.imageconfig_other, null, false));
+		}
+		else {
+			float s = Math.max(0.5f, mDisplayScale);
+			mOtherView = inflater.inflate(R.layout.imageconfig_other, null, false);
+			addItem(mOtherView);
+			if (mOtherView != null) {
+				applyTextStyle(mOtherView, BASE_BODY_TEXT_SP * s, BASE_BODY_BUTTON_SP * s, BASE_BODY_CHECK_SP * s, BASE_BODY_RADIO_SP * s);
+				applyBodyButtonHeights(mOtherView, s);
+				applyOtherViewButtonScale(mOtherView, s);
+				applyInitOtherButtonScale(mOtherView, s);
+			}
+		}
 	}
 
 	public void setConfig(boolean gray, boolean invert, boolean moire, boolean topsingle, int sharpen, int bright, int gamma, int bklight, int algomode, int dispmode, int scalemode, int mgncut, int mgncutcolor, boolean issave, int displayposition, int contrast, int hue, int saturation, boolean coloring, int scrolldirection, int kelvin, boolean chkrgblevel, int redrevel, int greenlevel, int bluerevel, ExternalFilterData externalfilterdata) {
@@ -387,14 +448,32 @@ public class ImageConfigDialog extends TabDialogFragment implements OnClickListe
 		Resources res = mActivity.getResources();
 		addHeader(res.getString(R.string.imgConfMenu));
 
-		LinearLayout footer = (LinearLayout)inflater.inflate(R.layout.imagetextconfig_footer, mFooter, true);
-		footer.setBackgroundColor(0x80000000);
-		// Android 5.1でテキストの色がおかしかったので暫定
-		((CheckBox)footer.findViewById(R.id.chk_save)).setTextAppearance(mActivity, mThemeResId);
-		//addFooter(footer);
+		if (!mDisplayScaleEnable) {
+			LinearLayout footer = (LinearLayout)inflater.inflate(R.layout.imagetextconfig_footer, mFooter, true);
+			footer.setBackgroundColor(0x80000000);
+			// Android 5.1でテキストの色がおかしかったので暫定
+			((CheckBox)footer.findViewById(R.id.chk_save)).setTextAppearance(mActivity, mThemeResId);
 
-		mChkIsSave = (CheckBox) mView.findViewById(R.id.chk_save);
-
+			mChkIsSave = (CheckBox) mView.findViewById(R.id.chk_save);
+		}
+		else {
+			inflater.inflate(R.layout.imagetextconfig_footer, mFooter, true);
+			LinearLayout footer = mFooter.findViewById(R.id.footer);
+			mFooterView = footer;
+			if (footer != null) {
+				footer.setBackgroundColor(0x80000000);
+				CheckBox chkSave = footer.findViewById(R.id.chk_save);
+				if (chkSave != null) {
+					// Android 5.1 暫定対応: setTextAppearance 後に textSize を上書きする
+					chkSave.setTextAppearance(mActivity, mThemeResId);
+					chkSave.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8f);
+				}
+			}
+			mChkIsSave = (CheckBox) mView.findViewById(R.id.chk_save);
+			float s = Math.max(0.5f, mDisplayScale);
+			// ダイアログ生成後、または onStart() / 表示更新時に呼び出す
+			applyFooterStyle(BASE_FOOTER_CHECK_SP * s);
+		}
 		for( int i = 0; i < mViewArray.size(); ++i) {
 			mChkGray = mChkGray != null ? mChkGray : (CheckBox) mViewArray.get(i).findViewById(R.id.chk_gray);
 			mChkColoring = mChkColoring != null ? mChkColoring : (CheckBox) mViewArray.get(i).findViewById(R.id.chk_coloring);
@@ -1275,6 +1354,7 @@ public class ImageConfigDialog extends TabDialogFragment implements OnClickListe
 			default:
 				return;
 		}
+		ListDialog.setDisplayScale(mDisplayScaleInt);
 		mListDialog = new ListDialog(mActivity, R.style.MyDialog, title, items, selIndex, new ListSelectListener() {
 			@Override
 			public void onSelectItem(int index) {
@@ -1901,4 +1981,380 @@ public class ImageConfigDialog extends TabDialogFragment implements OnClickListe
 		// シークバーのトラッキング終了
 		return;
 	}
+
+	private void applyOtherViewButtonScale(View root, float s) {
+		if (root == null) return;
+
+		int fullBtnHeightPx = dpToPx(root.getContext(), Math.round(BASE_OTHER_BTN_H_DP *  (s / 2 + 0.5f)));
+		float fullBtnSp = BASE_BODY_BUTTON_SP * s;
+
+		int[] fullBtnIds = {
+			R.id.btn_algomode,
+			R.id.btn_spread,
+			R.id.btn_scale,
+			R.id.btn_mgncut,
+			R.id.btn_mgncutcolor,
+			R.id.btn_displayposition,
+			R.id.btn_scrolldirection
+		};
+
+		for (int id : fullBtnIds) {
+			Button btn = root.findViewById(id);
+			if (btn == null) continue;
+			btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, fullBtnSp);
+			btn.setGravity(android.view.Gravity.CENTER);
+			btn.setMinimumHeight(fullBtnHeightPx);
+			ViewGroup.LayoutParams lp = btn.getLayoutParams();
+			if (lp != null) {
+				lp.height = fullBtnHeightPx;
+				btn.setLayoutParams(lp);
+			}
+		}
+		// レイアウト確定後に再反映(テーマ/ダイアログ側の再計測対策)
+		root.post(() -> {
+			for (int id : fullBtnIds) {
+				Button btn = root.findViewById(id);
+				if (btn != null) {
+					btn.setMinimumHeight(fullBtnHeightPx);
+					btn.requestLayout();
+				}
+			}
+		});
+	}
+
+	private void applyInitButtonScale(View root, float s) {
+		if (root == null) return;
+
+		int fullBtnHeightPx = dpToPx(root.getContext(), Math.round(BASE_FOOTER_BTN_H_DP * (s / 2 + 0.5f)));
+		float fullBtnSp = BASE_BODY_INIT_BUTTON_SP * s;
+
+		int[] fullBtnIds = {
+			R.id.btn_init_setting,
+			R.id.button_init1,
+			R.id.button_init2
+		};
+
+		for (int id : fullBtnIds) {
+			Button btn = root.findViewById(id);
+			if (btn == null) continue;
+			btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, fullBtnSp);
+			btn.setGravity(android.view.Gravity.CENTER);
+			btn.setMinimumHeight(fullBtnHeightPx);
+			ViewGroup.LayoutParams lp = btn.getLayoutParams();
+			if (lp != null) {
+				lp.height = fullBtnHeightPx;
+				btn.setLayoutParams(lp);
+			}
+		}
+		// レイアウト確定後に再反映(テーマ/ダイアログ側の再計測対策)
+		root.post(() -> {
+			for (int id : fullBtnIds) {
+				Button btn = root.findViewById(id);
+				if (btn != null) {
+					btn.setMinimumHeight(fullBtnHeightPx);
+					btn.requestLayout();
+				}
+			}
+		});
+	}
+
+	private void applyInitOtherButtonScale(View root, float s) {
+		if (root == null) return;
+		Button btn = root.findViewById(R.id.btn_init_setting_other);
+		if (btn == null) return;
+
+		final int heightPx = dpToPx(root.getContext(), Math.round(BASE_FOOTER_BTN_H_DP * (s / 2 + 0.5f)));
+		final float textSp = BASE_BODY_INIT_BUTTON_SP * s;
+
+		Runnable apply = () -> {
+			btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
+			btn.setGravity(android.view.Gravity.CENTER);
+			btn.setMinimumHeight(heightPx);
+			ViewGroup.LayoutParams lp = btn.getLayoutParams();
+			if (lp != null) {
+				lp.height = heightPx;
+				btn.setLayoutParams(lp);
+			}
+			if (btn.getParent() instanceof View) {
+				((View) btn.getParent()).requestLayout();
+			}
+			btn.requestLayout();
+		};
+
+		apply.run();
+		btn.post(apply);
+	}
+
+	// レイアウト内の文字サイズ・余白を再帰的に変更する
+	public void applyTextStyle(View root, float labelSp, float buttonSp, float checkSp, float radioSp) {
+		if (root == null) return;
+
+		if (root instanceof RadioButton) {
+			// RadioButton 固有の調整
+			RadioButton rb = (RadioButton) root;
+			rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, radioSp);
+			float s = Math.max(0.5f, mDisplayScale);
+			applyCompoundButtonScale(rb, s);
+		}
+		else if (root instanceof CheckBox) {
+			// CheckBox 固有の調整
+			CheckBox cb = (CheckBox) root;
+			cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, checkSp);
+			float s = Math.max(0.5f, mDisplayScale);
+			applyCompoundButtonScale(cb, s);
+		}
+		else if (root instanceof Button) {
+			Button btn = (Button) root;
+			btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, buttonSp);
+		}
+		else if (root instanceof TextView) {
+			TextView tv = (TextView) root;
+			tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, labelSp);
+		}
+
+		if (root instanceof ViewGroup) {
+			ViewGroup group = (ViewGroup) root;
+			for (int i = 0; i < group.getChildCount(); i++) {
+				applyTextStyle(group.getChildAt(i), labelSp, buttonSp, checkSp, radioSp);
+			}
+		}
+	}
+
+	private final java.util.WeakHashMap<android.widget.CompoundButton, android.graphics.drawable.Drawable> mOrigButtonDrawables = new java.util.WeakHashMap<>();
+	private void applyCompoundButtonScale(android.widget.CompoundButton button, float scale) {
+		if (button == null) return;
+
+		android.graphics.drawable.Drawable base = mOrigButtonDrawables.get(button);
+		if (base == null) {
+			base = androidx.core.widget.CompoundButtonCompat.getButtonDrawable(button);
+			if (base == null) return;
+			base = base.mutate();
+			mOrigButtonDrawables.put(button, base);
+		}
+
+		int origW = base.getIntrinsicWidth();
+		int origH = base.getIntrinsicHeight();
+		if (origW <= 0 || origH <= 0) return;
+
+		int targetW = Math.max(1, Math.round(origW * scale));
+		int targetH = Math.max(1, Math.round(origH * scale));
+
+		android.graphics.drawable.Drawable scaled = new ScaledButtonDrawable(base, targetW, targetH);
+		button.setButtonDrawable(scaled);
+
+		int extraPad = Math.max(0, targetW - origW);
+		button.setPadding(
+			Math.max(button.getPaddingLeft(), extraPad / 2),
+			button.getPaddingTop(),
+			button.getPaddingRight(),
+			button.getPaddingBottom()
+		);
+	}
+
+	private static final class ScaledButtonDrawable extends android.graphics.drawable.DrawableWrapper {
+		private final int width;
+		private final int height;
+
+		ScaledButtonDrawable(android.graphics.drawable.Drawable dr, int width, int height) {
+			super(dr);
+			this.width = width;
+			this.height = height;
+		}
+
+		@Override
+		public int getIntrinsicWidth() {
+			return width;
+		}
+
+		@Override
+		public int getIntrinsicHeight() {
+			return height;
+		}
+
+		@Override
+		public void draw(android.graphics.Canvas canvas) {
+			android.graphics.drawable.Drawable dr = getDrawable();
+			if (dr == null) return;
+			android.graphics.Rect bounds = getBounds();
+			int save = canvas.save();
+			float sx = (float) bounds.width() / Math.max(1, dr.getIntrinsicWidth());
+			float sy = (float) bounds.height() / Math.max(1, dr.getIntrinsicHeight());
+			canvas.scale(sx, sy, bounds.left, bounds.top);
+			dr.setBounds(0, 0, dr.getIntrinsicWidth(), dr.getIntrinsicHeight());
+			dr.draw(canvas);
+			canvas.restoreToCount(save);
+		}
+	}
+
+	private int dpToPx(int dp) {
+		return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, mActivity.getResources().getDisplayMetrics()));
+	}
+
+	// フッター内の文字サイズをまとめて変更する
+	public void applyFooterStyle(float checkBoxSp) {
+		View root = (mFooterView != null) ? mFooterView : mFooter;
+		if (root == null) return;
+
+		CheckBox chkSave = root.findViewById(R.id.chk_save);
+		if (chkSave != null && checkBoxSp > 0f) {
+			chkSave.setTextSize(TypedValue.COMPLEX_UNIT_SP, checkBoxSp);
+			float s = Math.max(0.5f, mDisplayScale);
+			applyCompoundButtonScale(chkSave, s);
+		}
+	}
+
+	private void applyBodyButtonHeights(View root, float s) {
+		int[] bodyBtnIds = {R.id.btn_init_setting, R.id.button_init1, R.id.button_init2};
+		int heightPx = dpToPx(Math.round(BASE_FOOTER_BTN_H_DP * s));
+
+		for (int id : bodyBtnIds) {
+			Button btn = root.findViewById(id);
+			if (btn == null) continue;
+			btn.setMinimumHeight(heightPx);
+			ViewGroup.LayoutParams lp = btn.getLayoutParams();
+			if (lp != null) {
+				lp.height = heightPx;
+				btn.setLayoutParams(lp);
+			}
+		}
+	}
+
+	private List<Spinner> findAllSpinners(View root) {
+		List<Spinner> result = new ArrayList<>();
+		collectSpinnersRecursive(root, result);
+		return result;
+	}
+
+	private void collectSpinnersRecursive(View view, List<Spinner> out) {
+		if (view == null) return;
+
+		if (view instanceof Spinner) {
+			out.add((Spinner) view);
+			// Spinner 内部の子ビューは走査しない
+			return;
+		}
+
+		if (view instanceof ViewGroup) {
+			ViewGroup group = (ViewGroup) view;
+			for (int i = 0; i < group.getChildCount(); i++) {
+				collectSpinnersRecursive(group.getChildAt(i), out);
+			}
+		}
+	}
+
+	private void applySpinnerScale(View root, float s) {
+		if (root == null) return;
+
+		int spinnerHeightDp = Math.round(BASE_SPINNER_H_DP * s);
+		float itemSp = BASE_SPINNER_ITEM_SP * s;
+		int targetPx = dpToPx(root.getContext(), spinnerHeightDp);
+
+		for (Spinner spinner : findAllSpinners(root)) {
+			applySpinnerHeightNow(spinner, targetPx, itemSp);
+			// アダプタ差し替え・レイアウト確定後にもう一度当てる
+			spinner.post(() -> applySpinnerHeightNow(spinner, targetPx, itemSp));
+			SpinnerAdapterForScale(spinner, targetPx, itemSp);
+		}
+	}
+
+	private void applySpinnerHeightNow(Spinner spinner, int targetPx, float itemSp) {
+		if (spinner == null) return;
+		// Spinner 本体の高さ・最小高さ(親の LayoutParams 型を維持)
+		spinner.setMinimumHeight(targetPx);
+		ViewGroup.LayoutParams lp = spinner.getLayoutParams();
+		if (lp != null) {
+			lp.height = targetPx;
+			spinner.setLayoutParams(lp);
+		}
+		// すでに生成されている選択中 View(ボタン表示部分)にも高さを合わせる
+		View selected = spinner.getSelectedView();
+		if (selected != null) {
+			selected.setMinimumHeight(targetPx);
+			ViewGroup.LayoutParams slp = selected.getLayoutParams();
+			if (slp != null) {
+				slp.height = targetPx;
+				selected.setLayoutParams(slp);
+			}
+			if (selected instanceof TextView) {
+				TextView tv = (TextView) selected;
+				tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, itemSp);
+				tv.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+			}
+		}
+		// 親コンテナへ再計測を要求
+		ViewParent parent = spinner.getParent();
+		if (parent instanceof View) {
+			((View) parent).requestLayout();
+		}
+		spinner.requestLayout();
+	}
+
+	private int dpToPx(Context context, int dp) {
+		return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, context.getResources().getDisplayMetrics()));
+	}
+
+	private void SpinnerAdapterForScale(final Spinner spinner, final int heightPx, final float textSp) {
+		if (spinner == null) return;
+		final SpinnerAdapter orig = spinner.getAdapter();
+		if (orig == null) return;
+
+		spinner.setAdapter(new BaseAdapter() {
+			@Override public int getCount() { return orig.getCount(); }
+			@Override public Object getItem(int position) { return orig.getItem(position); }
+			@Override public long getItemId(int position) { return orig.getItemId(position); }
+
+			@Override
+			public View getView(int position, View convertView, ViewGroup parent) {
+				View v = orig.getView(position, convertView, parent);
+				applyToItemView(v, heightPx, textSp, true);
+				return v;
+			}
+
+			@Override
+			public View getDropDownView(int position, View convertView, ViewGroup parent) {
+				View v = (orig instanceof SpinnerAdapter) ? orig.getDropDownView(position, convertView, parent) : orig.getView(position, convertView, parent);
+				applyToItemView(v, heightPx, textSp, false);
+				return v;
+			}
+
+			@Override public int getItemViewType(int position) { return orig.getItemViewType(position); }
+			@Override public int getViewTypeCount() { return orig.getViewTypeCount(); }
+			@Override public boolean isEmpty() { return orig.isEmpty(); }
+		});
+	}
+
+	private void applyToItemView(View v, int heightPx, float textSp, boolean isSelectedButton) {
+		if (v == null) return;
+
+		if (isSelectedButton) {
+			// ボタン側は親(Spinner)の高さに追従させて枠内で中央揃えにする
+			ViewGroup.LayoutParams lp = v.getLayoutParams();
+			if (lp == null) {
+				lp = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			}
+			else {
+				lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+				lp.height = (heightPx > 0) ? heightPx : ViewGroup.LayoutParams.MATCH_PARENT;
+			}
+			v.setLayoutParams(lp);
+			v.setMinimumHeight(0);
+		}
+		else if (heightPx > 0) {
+			v.setMinimumHeight(heightPx);
+		}
+
+		if (v instanceof TextView) {
+			TextView tv = (TextView) v;
+			if (textSp > 0f) {
+				tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
+			}
+			if (isSelectedButton) {
+				tv.setGravity(android.view.Gravity.CENTER);
+				int padH = tv.getPaddingLeft();
+				tv.setPadding(padH, 0, tv.getPaddingRight(), 0);
+				tv.setIncludeFontPadding(false);
+			}
+		}
+	}
+
 }
