@@ -30,6 +30,7 @@ import src.comitton.config.SetCommonActivity;
 
 import jp.dip.muracoro.comittonx.R;
 import src.comitton.common.DEF;
+import src.comitton.config.seekbar.ImageDialogDisplayScaleSeekbar;
 
 public class SetEpubActivity extends PreferenceActivity implements OnSharedPreferenceChangeListener {
 	Resources mResources;
@@ -50,6 +51,8 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 	private TimeAndBatteryPreference mTimeAndBattery;
 	private CheckBoxPreference mCornerTouchLimitEnable;
 	private CornerTouchHLimitSeekbar mCornerTouchHLimit;
+	private CheckBoxPreference mImageDialogDisplayScaleEnable;
+	private ImageDialogDisplayScaleSeekbar mImageDialogDisplayScale;
 
 	private boolean mNotice = false;
 	private boolean mImmEnable = false;
@@ -134,6 +137,8 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 		mTimeAndBattery = (TimeAndBatteryPreference) getPreferenceScreen().findPreference(DEF.KEY_TIMEANDBATTERY);
 		mCornerTouchLimitEnable = (CheckBoxPreference) findPreference(DEF.KEY_CORNERTOUCHLIMITENABLE);
 		mCornerTouchHLimit = (CornerTouchHLimitSeekbar)getPreferenceScreen().findPreference(DEF.KEY_CORNERTOUCHHLIMIT);
+		mImageDialogDisplayScaleEnable = (CheckBoxPreference) findPreference(DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE);
+		mImageDialogDisplayScale = (ImageDialogDisplayScaleSeekbar)getPreferenceScreen().findPreference(DEF.KEY_IMAGEDIALOGDISPLAYSCALE);
 
 
 		if (!getTextSizeVariable(sharedPreferences)) {
@@ -210,6 +215,19 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 				return true;
 			}
 		});
+		if (!getImageDialogDisplayScaleEnable(sharedPreferences)) {
+			mImageDialogDisplayScale.setEnabled(false);
+		}
+		mImageDialogDisplayScaleEnable.setOnPreferenceChangeListener(new android.preference.Preference.OnPreferenceChangeListener() {
+			@Override
+			public boolean onPreferenceChange(android.preference.Preference preference, Object newValue) {
+				// newValue には新しいチェック状態(Boolean)が入ってくる
+				boolean isChecked = (Boolean) newValue;
+				mImageDialogDisplayScale.setEnabled(isChecked);
+				// trueを返すと設定値が保存される
+				return true;
+			}
+		});
 		ButtonPreferenceCategory viewerCategory = (ButtonPreferenceCategory) findPreference("viewer_category");
 		if (viewerCategory != null) {
 			viewerCategory.setOnButtonClickListener(() -> {
@@ -265,6 +283,8 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 				ed.putInt(DEF.KEY_EP_FONTINFO, DEF.DEFAULT_EP_FONTINFO);
 				ed.putInt(DEF.KEY_EP_MARGINW, DEF.DEFAULT_EP_MARGINW);
 				ed.putInt(DEF.KEY_EP_MARGINH, DEF.DEFAULT_EP_MARGINH);
+				ed.putBoolean(DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE, false);
+				ed.putInt(DEF.KEY_IMAGEDIALOGDISPLAYSCALE, DEF.DEFAULT_IMAGEDIALOGDISPLAYSCALE);
 				ed.apply();
 				// アクティビティを再起動
 				ListViewScrollUtils.restartActivityWithPosition(this, getListView());
@@ -319,6 +339,7 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 		mVolKey.setSummary(SetImageText.getVolKeySummary(mResources, sharedPreferences));		// Volキー動作
 		mLastPage.setSummary(SetImageText.getLastPageSummary(mResources, sharedPreferences));	// 確認メッセージ
 		mCornerTouchHLimit.setSummary(getCornerTouchHLimitSummary(sharedPreferences));
+		mImageDialogDisplayScale.setSummary(getImageDialogDisplayScaleSummary(sharedPreferences));
 
 
 		SetCommonActivity.SetOrientationEventListenerEnable(sharedPreferences);
@@ -383,6 +404,9 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 		}
 		else if(key.equals(DEF.KEY_CORNERTOUCHHLIMIT)){
 			mCornerTouchHLimit.setSummary(getCornerTouchHLimitSummary(sharedPreferences));
+		}
+		else if(key.equals(DEF.KEY_IMAGEDIALOGDISPLAYSCALE)){
+			mImageDialogDisplayScale.setSummary(getImageDialogDisplayScaleSummary(sharedPreferences));
 		}
 	}
 
@@ -560,6 +584,17 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 		return num;
 	}
 
+	public static boolean getImageDialogDisplayScaleEnable(SharedPreferences sharedPreferences){
+		boolean flag;
+		flag =  DEF.getBoolean(sharedPreferences, DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE, false);
+		return flag;
+	}
+
+	public static int getImageDialogDisplayScale(SharedPreferences sharedPreferences){
+		int num =  DEF.getInt(sharedPreferences, DEF.KEY_IMAGEDIALOGDISPLAYSCALE, DEF.DEFAULT_IMAGEDIALOGDISPLAYSCALE);
+		return num;
+	}
+
 	// 設定の読込(定義変更中)
 	private String getInitViewSummary(SharedPreferences sharedPreferences){
 		int val = getInitView(sharedPreferences);
@@ -648,5 +683,10 @@ public class SetEpubActivity extends PreferenceActivity implements OnSharedPrefe
 		Resources res = getResources();
 		String summ1 = res.getString(R.string.srngSumm2);
 		return	DEF.getMarginStr(size, summ1);
+	}
+
+	private String getImageDialogDisplayScaleSummary(SharedPreferences sharedPreferences){
+		int size = getImageDialogDisplayScale(sharedPreferences);
+		return	DEF.getImageDialogRatioStr(size);
 	}
 }

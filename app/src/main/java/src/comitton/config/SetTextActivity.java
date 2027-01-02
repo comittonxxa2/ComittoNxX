@@ -3,6 +3,7 @@ package src.comitton.config;
 import java.io.File;
 
 import src.comitton.config.seekbar.CornerTouchHLimitSeekbar;
+import src.comitton.config.seekbar.ImageDialogDisplayScaleSeekbar;
 import src.comitton.config.seekbar.TextFontBodySeekbar;
 import src.comitton.config.seekbar.TextFontInfoSeekbar;
 import src.comitton.config.seekbar.TextFontRubiSeekbar;
@@ -63,6 +64,8 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 
 	private CheckBoxPreference mCornerTouchLimitEnable;
 	private CornerTouchHLimitSeekbar mCornerTouchHLimit;
+	private CheckBoxPreference mImageDialogDisplayScaleEnable;
+	private ImageDialogDisplayScaleSeekbar mImageDialogDisplayScale;
 
 	private OperationPreference mTapPattern;
 	private TimeAndBatteryPreference mTimeAndBattery;
@@ -182,6 +185,8 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 		mTimeAndBattery = (TimeAndBatteryPreference) getPreferenceScreen().findPreference(DEF.KEY_TIMEANDBATTERY);
 		mCornerTouchLimitEnable = (CheckBoxPreference) findPreference(DEF.KEY_CORNERTOUCHLIMITENABLE);
 		mCornerTouchHLimit = (CornerTouchHLimitSeekbar)getPreferenceScreen().findPreference(DEF.KEY_CORNERTOUCHHLIMIT);
+		mImageDialogDisplayScaleEnable = (CheckBoxPreference) findPreference(DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE);
+		mImageDialogDisplayScale = (ImageDialogDisplayScaleSeekbar)getPreferenceScreen().findPreference(DEF.KEY_IMAGEDIALOGDISPLAYSCALE);
 
 
 		mResources = getResources();
@@ -263,6 +268,19 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 				return true;
 			}
 		});
+		if (!getImageDialogDisplayScaleEnable(sharedPreferences)) {
+			mImageDialogDisplayScale.setEnabled(false);
+		}
+		mImageDialogDisplayScaleEnable.setOnPreferenceChangeListener(new android.preference.Preference.OnPreferenceChangeListener() {
+			@Override
+			public boolean onPreferenceChange(android.preference.Preference preference, Object newValue) {
+				// newValue には新しいチェック状態(Boolean)が入ってくる
+				boolean isChecked = (Boolean) newValue;
+				mImageDialogDisplayScale.setEnabled(isChecked);
+				// trueを返すと設定値が保存される
+				return true;
+			}
+		});
 		ButtonPreferenceCategory displaystatusatstartupCategory = (ButtonPreferenceCategory) findPreference("displaystatusatstartup_category");
 		if (displaystatusatstartupCategory != null) {
 			displaystatusatstartupCategory.setOnButtonClickListener(() -> {
@@ -326,6 +344,8 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 				ed.putBoolean(DEF.KEY_TX_DISABLETEXTINFO, false);
 				ed.putBoolean(DEF.KEY_CORNERTOUCHLIMITENABLE, false);
 				ed.putInt(DEF.KEY_CORNERTOUCHHLIMIT, DEF.DEFAULT_CORNERTOUCHHLIMIT);
+				ed.putBoolean(DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE, false);
+				ed.putInt(DEF.KEY_IMAGEDIALOGDISPLAYSCALE, DEF.DEFAULT_IMAGEDIALOGDISPLAYSCALE);
 				ed.apply();
 				// アクティビティを再起動
 				ListViewScrollUtils.restartActivityWithPosition(this, getListView());
@@ -413,6 +433,8 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 		mPageSel.setSummary(SetImageText.getTxPageSelectSummary(mResources, sharedPreferences));		// ページ選択方法
 		mTimeAndBattery.setSummary(getTimeSummary(sharedPreferences));	// 時刻と充電表示
 		mCornerTouchHLimit.setSummary(getCornerTouchHLimitSummary(sharedPreferences));
+		mImageDialogDisplayScale.setSummary(getImageDialogDisplayScaleSummary(sharedPreferences));
+
 		SetCommonActivity.SetOrientationEventListenerEnable(sharedPreferences);
 
 	}
@@ -518,6 +540,9 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 		}
 		else if(key.equals(DEF.KEY_CORNERTOUCHHLIMIT)){
 			mCornerTouchHLimit.setSummary(getCornerTouchHLimitSummary(sharedPreferences));
+		}
+		else if(key.equals(DEF.KEY_IMAGEDIALOGDISPLAYSCALE)){
+			mImageDialogDisplayScale.setSummary(getImageDialogDisplayScaleSummary(sharedPreferences));
 		}
 	}
 
@@ -716,6 +741,17 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 		return num;
 	}
 
+	public static boolean getImageDialogDisplayScaleEnable(SharedPreferences sharedPreferences){
+		boolean flag;
+		flag =  DEF.getBoolean(sharedPreferences, DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE, false);
+		return flag;
+	}
+
+	public static int getImageDialogDisplayScale(SharedPreferences sharedPreferences){
+		int num =  DEF.getInt(sharedPreferences, DEF.KEY_IMAGEDIALOGDISPLAYSCALE, DEF.DEFAULT_IMAGEDIALOGDISPLAYSCALE);
+		return num;
+	}
+
 	// 設定の読込(定義変更中)
 	private String getViewRotaSummary(SharedPreferences sharedPreferences){
 		int val = getViewRota(sharedPreferences);
@@ -870,5 +906,10 @@ public class SetTextActivity extends PreferenceActivity implements OnSharedPrefe
 		Resources res = getResources();
 		String summ1 = res.getString(R.string.srngSumm2);
 		return	DEF.getMarginStr(size, summ1);
+	}
+
+	private String getImageDialogDisplayScaleSummary(SharedPreferences sharedPreferences){
+		int size = getImageDialogDisplayScale(sharedPreferences);
+		return	DEF.getImageDialogRatioStr(size);
 	}
 }

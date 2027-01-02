@@ -1,6 +1,7 @@
 package src.comitton.config;
 
 import src.comitton.config.seekbar.CornerTouchHLimitSeekbar;
+import src.comitton.config.seekbar.ImageDialogDisplayScaleSeekbar;
 import src.comitton.config.seekbar.ImageDialogStartSeekbar;
 import src.comitton.helpview.HelpActivity;
 import src.comitton.common.DEF;
@@ -66,6 +67,8 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 	private SharedPreferences sharedPreferences;
 	private String mStartpath = null;
 	private ImageDialogStartSeekbar mImageDialogStart;
+	private CheckBoxPreference mImageDialogDisplayScaleEnable;
+	private ImageDialogDisplayScaleSeekbar mImageDialogDisplayScale;
 
 	private OperationPreference mTapPattern;
 	private PageNumberPreference mPageNumber;
@@ -275,6 +278,8 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		mImageDownloadFormat = (ListPreference)getPreferenceScreen().findPreference(DEF.KEY_IMAGEDOWNLOADFORMAT);
 		mImageDownloadFilename = (EditTextPreference) getPreferenceScreen().findPreference(DEF.KEY_IMAGEDOWNLOADFILENAME);
 		mImageDialogStart = (ImageDialogStartSeekbar)getPreferenceScreen().findPreference(DEF.KEY_IMAGEDIALOGSTARTTIME);
+		mImageDialogDisplayScaleEnable = (CheckBoxPreference) findPreference(DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE);
+		mImageDialogDisplayScale = (ImageDialogDisplayScaleSeekbar)getPreferenceScreen().findPreference(DEF.KEY_IMAGEDIALOGDISPLAYSCALE);
 
 		if (mImageDownloadFilename != null) {
 			// 画像の保存時のファイル名の設定
@@ -344,6 +349,19 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 				// newValue には新しいチェック状態(Boolean)が入ってくる
 				boolean isChecked = (Boolean) newValue;
 				mCornerTouchHLimit.setEnabled(isChecked);
+				// trueを返すと設定値が保存される
+				return true;
+			}
+		});
+		if (!getImageDialogDisplayScaleEnable(sharedPreferences)) {
+			mImageDialogDisplayScale.setEnabled(false);
+		}
+		mImageDialogDisplayScaleEnable.setOnPreferenceChangeListener(new android.preference.Preference.OnPreferenceChangeListener() {
+			@Override
+			public boolean onPreferenceChange(android.preference.Preference preference, Object newValue) {
+				// newValue には新しいチェック状態(Boolean)が入ってくる
+				boolean isChecked = (Boolean) newValue;
+				mImageDialogDisplayScale.setEnabled(isChecked);
 				// trueを返すと設定値が保存される
 				return true;
 			}
@@ -439,6 +457,8 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 				ed.putBoolean(DEF.KEY_IMAGEDOWNLOADDATETIME, false);
 				ed.putString(DEF.KEY_IMAGEDOWNLOAD_DIRECTORY, "");
 				ed.putInt(DEF.KEY_IMAGEDIALOGSTARTTIME, DEF.DEFAULT_IMAGEDIALOGSTARTTIME);
+				ed.putBoolean(DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE, false);
+				ed.putInt(DEF.KEY_IMAGEDIALOGDISPLAYSCALE, DEF.DEFAULT_IMAGEDIALOGDISPLAYSCALE);
 				ed.apply();
 				// アクティビティを再起動
 				ListViewScrollUtils.restartActivityWithPosition(this, getListView());
@@ -561,6 +581,7 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		mImageDownloadFormat.setSummary(getImageDownloadFormatSummary(sharedPreferences));
 		mImageDownloadFilename.setSummary(getImageDownloadFilenameSummary(sharedPreferences));
 		mImageDialogStart.setSummary(getImageDialogStartSummary(sharedPreferences));
+		mImageDialogDisplayScale.setSummary(getImageDialogDisplayScaleSummary(sharedPreferences));
 
 		SetCommonActivity.SetOrientationEventListenerEnable(sharedPreferences);
 	}
@@ -664,6 +685,9 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		}
 		else if(key.equals(DEF.KEY_IMAGEDIALOGSTARTTIME)){
 			mImageDialogStart.setSummary(getImageDialogStartSummary(sharedPreferences));
+		}
+		else if(key.equals(DEF.KEY_IMAGEDIALOGDISPLAYSCALE)){
+			mImageDialogDisplayScale.setSummary(getImageDialogDisplayScaleSummary(sharedPreferences));
 		}
 	}
 
@@ -1138,6 +1162,17 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		return num;
 	}
 
+	public static boolean getImageDialogDisplayScaleEnable(SharedPreferences sharedPreferences){
+		boolean flag;
+		flag =  DEF.getBoolean(sharedPreferences, DEF.KEY_IMAGEDIALOGDISPLAYSCALEENABLE, false);
+		return flag;
+	}
+
+	public static int getImageDialogDisplayScale(SharedPreferences sharedPreferences){
+		int num =  DEF.getInt(sharedPreferences, DEF.KEY_IMAGEDIALOGDISPLAYSCALE, DEF.DEFAULT_IMAGEDIALOGDISPLAYSCALE);
+		return num;
+	}
+
 	// 設定の読込(定義変更中)
 	private String getViewRotaSummary(SharedPreferences sharedPreferences){
 		int val = getViewRota(sharedPreferences);
@@ -1295,5 +1330,10 @@ public class SetImageActivity extends PreferenceActivity implements OnSharedPref
 		Resources res = getResources();
 		String summ1 = res.getString(R.string.msecSumm1);
 		return	DEF.getMSecStr100(size, summ1);
+	}
+
+	private String getImageDialogDisplayScaleSummary(SharedPreferences sharedPreferences){
+		int size = getImageDialogDisplayScale(sharedPreferences);
+		return	DEF.getImageDialogRatioStr(size);
 	}
 }
