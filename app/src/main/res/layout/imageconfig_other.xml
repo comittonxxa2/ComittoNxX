@@ -35,12 +35,7 @@
 					android:id="@+id/btn_init_setting_other"
 					android:layout_width="wrap_content"
 					android:layout_height="wrap_content"
-					android:minWidth="0dp"
-					android:minHeight="0dp"
-					android:paddingTop="12dp"
-					android:paddingBottom="12dp"
-					android:paddingLeft="20dp"
-					android:paddingRight="20dp"
+					android:layout_gravity="center"
 					android:textSize="14sp"
 					android:text="@string/initbutton" />
 

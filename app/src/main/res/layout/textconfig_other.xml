@@ -49,8 +49,6 @@
 				android:layout_width="match_parent"
 				android:layout_height="wrap_content"
 				android:layout_gravity="center"
-				android:paddingTop="12sp"
-				android:paddingBottom="12sp"
 				android:textSize="17sp" />
 
 			<TextView
