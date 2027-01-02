@@ -126,7 +126,7 @@ public class SeekBarPreference extends DialogPreference implements SeekBar.OnSee
 			mSummary1 = mContext.getString(R.string.scalSumm1);
 			mSummary2 = mContext.getString(R.string.scalSumm2);
 		}
-		else if (mKey.equals(DEF.KEY_GRADATION)) {
+		else if (mKey.equals(DEF.KEY_GRADATION) || mKey.equals(DEF.KEY_IMAGEDIALOGDISPLAYSCALE)) {
 			mSummary1 = "";
 			mSummary2 = "";
 		}
@@ -357,6 +357,9 @@ public class SeekBarPreference extends DialogPreference implements SeekBar.OnSee
 		}
 		else if (mKey.equals(DEF.KEY_TABSEEK)) {
 			strSummary = DEF.getTabSeekStr(num, mSummary1);
+		}
+		else if (mKey.equals(DEF.KEY_IMAGEDIALOGDISPLAYSCALE)) {
+			strSummary = DEF.getImageDialogRatioStr(num);
 		}
 		else {
 			strSummary = DEF.getSizeStr(num, mSummary1, mSummary2);
